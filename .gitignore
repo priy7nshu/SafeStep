@@ -1,0 +1,25 @@
+.gradle/
+build/
+app/build/
+.kotlin/
+local.properties
+.idea/
+*.iml
+
+# Signing keys: never commit these
+*.jks
+*.keystore
+keystore.properties
+
+# Built app files
+*.apk
+*.aab
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+
+# Local secrets
+.env
+.env.*
+secrets.properties

@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>Choose where to go</title>
+<link rel="stylesheet" href="leaflet/leaflet.css" />
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; background: #EEF4F0;
+               font-family: -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #map { position: absolute; inset: 0; }
+  .searchBox {
+    position: absolute; z-index: 900; left: 12px; right: 12px; top: 12px;
+    display: flex; gap: 8px;
+  }
+  .searchBox input {
+    flex: 1; border: 0; outline: 0; border-radius: 100px; padding: 14px 18px;
+    font-size: 15px; color: #17232B; background: #FFFFFF;
+    box-shadow: 0 6px 18px rgba(16, 45, 40, 0.18);
+  }
+  .searchBox button {
+    border: 0; border-radius: 100px; width: 52px; font-size: 18px;
+    background: #14B8A6; color: #fff; box-shadow: 0 6px 14px rgba(16, 45, 40, 0.22);
+  }
+  .myLoc {
+    position: absolute; z-index: 900; right: 14px; bottom: 74px;
+    width: 52px; height: 52px; border: 0; border-radius: 26px;
+    background: #FFFFFF; color: #0B6B60; font-size: 22px;
+    box-shadow: 0 6px 16px rgba(16, 45, 40, 0.22);
+  }
+  .hint {
+    position: absolute; z-index: 900; left: 50%; transform: translateX(-50%);
+    bottom: 16px; background: rgba(23, 35, 43, 0.88); color: #fff;
+    padding: 9px 16px; border-radius: 100px; font-size: 12px; white-space: nowrap;
+    max-width: 86%; overflow: hidden; text-overflow: ellipsis;
+  }
+  .leaflet-control-attribution { font-size: 9px; }
+  .leaflet-control-zoom a { border-radius: 10px !important; }
+  .pin { font-size: 26px; line-height: 26px; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="searchBox">
+  <input id="q" type="text" placeholder="Search a place, or tap the map"
+         autocomplete="off" autocorrect="off" />
+  <button id="go">🔍</button>
+</div>
+<button class="myLoc" id="myLoc">◎</button>
+<div class="hint" id="hint">Tap anywhere to set your destination</div>
+
+<script src="leaflet/leaflet.js"></script>
+<script>
+  var map = L.map('map', { zoomControl: false, attributionControl: true })
+             .setView([20.5937, 78.9629], 5);
+  L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+  // Normal street map: roads, names and buildings are easy to see.
+  var roads = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(map);
+
+  // If the squares cannot arrive, say so instead of showing a grey box.
+  var tileErrors = 0;
+  roads.on('tileerror', function () {
+    tileErrors++;
+    if (tileErrors === 3) { say('No internet — the map needs a connection.'); }
+  });
+  roads.on('tileload', function () {
+    if (tileErrors >= 3) { tileErrors = 0; }
+  });
+
+  // The app builds this page inside a hidden tab, where the map measures
+  // 0×0 and therefore draws nothing. Whenever it becomes visible or changes
+  // size, measure again so the road squares really load.
+  function relayout() {
+    try { map.invalidateSize(); } catch (e) {}
+  }
+  window.invalidate = relayout;
+  window.addEventListener('resize', relayout);
+  window.addEventListener('orientationchange', relayout);
+  if (window.ResizeObserver) {
+    new ResizeObserver(relayout).observe(document.getElementById('map'));
+  }
+  var kicks = 0;
+  var kick = setInterval(function () {
+    relayout();
+    if (++kicks > 20) { clearInterval(kick); }
+  }, 400);
+
+  var pickMarker = null;
+  var routeLine = null;
+  var startMarker = null;
+  var meMarker = null;
+
+  function pinIcon() {
+    return L.divIcon({ className: '', html: '<div class="pin">📍</div>',
+                       iconSize: [26, 26], iconAnchor: [13, 24] });
+  }
+
+  function say(text) {
+    var h = document.getElementById('hint');
+    h.textContent = text;
+  }
+
+  function bridge() {
+    try { return (window.Android && Android.pick) ? Android : null; } catch (e) { return null; }
+  }
+
+  function chosen(name, lat, lng) {
+    if (pickMarker) { map.removeLayer(pickMarker); }
+    pickMarker = L.marker([lat, lng], { icon: pinIcon() }).addTo(map);
+    pickMarker.bindPopup(name).openPopup();
+    say(name);
+    var a = bridge();
+    if (a) { a.pick(name, lat, lng); }
+  }
+
+  // A tap on the map chooses the place, then asks OpenStreetMap its name.
+  map.on('click', function (e) {
+    var lat = e.latlng.lat, lng = e.latlng.lng;
+    chosen('Dropped pin', lat, lng);
+    var url = 'https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18'
+            + '&accept-language=en&lat=' + lat + '&lon=' + lng;
+    fetch(url).then(function (r) { return r.json(); }).then(function (j) {
+      var name = j && j.display_name ? j.display_name.split(',').slice(0, 3).join(',')
+                                     : 'Dropped pin';
+      chosen(name, lat, lng);
+    }).catch(function () {});
+  });
+
+  function search() {
+    var text = document.getElementById('q').value.trim();
+    if (!text) { return; }
+    say('Searching…');
+    var url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1'
+            + '&accept-language=en&q=' + encodeURIComponent(text);
+    fetch(url).then(function (r) { return r.json(); }).then(function (list) {
+      if (!list || !list.length) { say('No place found. Try another name.'); return; }
+      var lat = parseFloat(list[0].lat), lng = parseFloat(list[0].lon);
+      var name = list[0].display_name.split(',').slice(0, 3).join(',');
+      map.setView([lat, lng], 16);
+      chosen(name, lat, lng);
+      document.getElementById('q').blur();
+    }).catch(function () { say('No internet for the search. Tap the map instead.'); });
+  }
+
+  document.getElementById('go').addEventListener('click', search);
+  document.getElementById('q').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); search(); }
+  });
+  document.getElementById('myLoc').addEventListener('click', function () {
+    var a = bridge();
+    if (a && a.requestMyLocation) {
+      say('Finding you…');
+      a.requestMyLocation();
+    } else {
+      say('Tap the map to choose a place');
+    }
+  });
+
+  // Called from the app once a walking route is ready.
+  window.drawRoute = function (geoJsonText) {
+    try {
+      var geo = typeof geoJsonText === 'string' ? JSON.parse(geoJsonText) : geoJsonText;
+      if (routeLine) { map.removeLayer(routeLine); }
+      if (startMarker) { map.removeLayer(startMarker); }
+      routeLine = L.geoJSON(geo, {
+        style: { color: '#14B8A6', weight: 7, opacity: 0.95, lineCap: 'round' }
+      }).addTo(map);
+      var b = routeLine.getBounds();
+      if (b.isValid()) { map.fitBounds(b, { padding: [40, 40] }); }
+      var first = geo.coordinates[0];
+      startMarker = L.circleMarker([first[1], first[0]], {
+        radius: 8, color: '#FFFFFF', weight: 3, fillColor: '#FF7B6B', fillOpacity: 1
+      }).addTo(map);
+      say('Route ready — tap START WALKING');
+    } catch (e) { say('Could not draw the route.'); }
+  };
+
+  window.clearRoute = function () {
+    if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
+    if (startMarker) { map.removeLayer(startMarker); startMarker = null; }
+    if (pickMarker) { map.removeLayer(pickMarker); pickMarker = null; }
+    say('Tap anywhere to set your destination');
+  };
+
+  // The app calls this with the phone's own position: roads around you show up
+  // straight away, before any search.
+  window.setStart = function (lat, lng, name) {
+    if (meMarker) { map.removeLayer(meMarker); }
+    meMarker = L.circleMarker([lat, lng], {
+      radius: 9, color: '#FFFFFF', weight: 3, fillColor: '#2F80ED', fillOpacity: 1
+    }).addTo(map);
+    map.setView([lat, lng], 16);
+    say(name || 'You are here');
+  };
+
+  window.setDestination = function (lat, lng, name) {
+    chosen(name || 'Your destination', lat, lng);
+    map.setView([lat, lng], 16);
+  };
+
+  // Tell the app the map is alive, so it can send the current position.
+  try {
+    if (window.Android && Android.mapReady) { Android.mapReady(); }
+  } catch (e) {}
+</script>
+</body>
+</html>

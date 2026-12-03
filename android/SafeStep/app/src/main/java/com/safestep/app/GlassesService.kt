@@ -1,0 +1,532 @@
+package com.safestep.app
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.util.Log
+import kotlin.math.sqrt
+
+/**
+ * The one place that owns the glasses.
+ *
+ * It runs as a foreground service, so it keeps working with the screen off,
+ * in a pocket, or while another app is open — like a smartwatch companion.
+ * It also watches the phone battery, the Bluetooth link, and the shake
+ * gesture, and it drives FootPilot.
+ */
+class GlassesService : Service(), SafeStepBle.Listener {
+
+    companion object {
+        private const val TAG = "SafeStepService"
+        private const val CHANNEL_ID = "safestep_status"
+        private const val NOTIF_ID = 42
+
+        /** Pattern codes that only the newer glasses firmware understands. */
+        private val NEW_PATTERNS = setOf("V", "W", "S", "H", "O", "P", "A", "C", "Q")
+
+        @Volatile
+        private var inst: GlassesService? = null
+
+        fun get(): GlassesService? = inst
+
+        /**
+         * Android 14 only lets a location foreground service run when the app
+         * already holds the location and Bluetooth permissions, so the service
+         * is started only after the user has allowed them.
+         */
+        fun canRun(context: Context): Boolean {
+            val fine = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED
+            if (!fine) return false
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                context.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) ==
+                    PackageManager.PERMISSION_GRANTED &&
+                    context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) ==
+                    PackageManager.PERMISSION_GRANTED
+            } else {
+                true
+            }
+        }
+
+        fun start(context: Context) {
+            if (!canRun(context)) {
+                Log.i(TAG, "Service not started yet: permissions are missing")
+                return
+            }
+            val intent = Intent(context, GlassesService::class.java)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not start the SafeStep service", e)
+            }
+        }
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    private lateinit var prefs: Prefs
+    private lateinit var voice: Voice
+    private lateinit var ble: SafeStepBle
+    private lateinit var footPilot: FootPilot
+
+    /** The screen attaches to these to show status. */
+    var statusListener: ((String) -> Unit)? = null
+    var connectedListener: ((Boolean) -> Unit)? = null
+    var routeListener: ((String) -> Unit)? = null
+
+    /** The map centres on the user when "Where am I?" finds them. */
+    var mapPointListener: ((Double, Double, String) -> Unit)? = null
+
+    /**
+     * Sound is only allowed after the user has connected the glasses once.
+     * Downloading and opening the app must stay completely silent.
+     */
+    @Volatile
+    private var sessionActive = false
+
+    private var wantConnection = false
+    private var currentStatus = "Glasses not connected"
+    private var lastBatteryWarn = 100
+    private var reconnectRunning = false
+
+    private var sensorManager: SensorManager? = null
+    private var shakeAccel: Sensor? = null
+    private var shakeHits = 0
+    private var shakeWindowStart = 0L
+
+    // ---------------------------------------------------------
+    //  Lifecycle
+    // ---------------------------------------------------------
+    override fun onCreate() {
+        super.onCreate()
+        inst = this
+
+        prefs = Prefs(this)
+        voice = Voice(this)
+        voice.enabled = prefs.getBool(Prefs.VOICE_MASTER, true)
+
+        ble = SafeStepBle(applicationContext)
+        ble.listener = this
+
+        footPilot = FootPilot(this, prefs, navCallback)
+        footPilot.loadSavedDestination()
+
+        createChannel()
+        goForeground()
+
+        registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        startShakeWatch()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        inst = null
+        reconnectRunning = false
+        runCatching { unregisterReceiver(batteryReceiver) }
+        stopShakeWatch()
+        footPilot.stop()
+        ble.shutdown()
+        voice.shutdown()
+        super.onDestroy()
+    }
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (nm.getNotificationChannel(CHANNEL_ID) != null) return
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "SafeStep status",
+            NotificationManager.IMPORTANCE_LOW
+        )
+        channel.description = "Shows whether the glasses are connected."
+        channel.setShowBadge(false)
+        nm.createNotificationChannel(channel)
+    }
+
+    private fun goForeground() {
+        val notification = buildNotification(currentStatus)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // Only claim the service types we are actually allowed to use.
+            var type = 0
+            if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) ==
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            }
+            if (type != 0) {
+                try {
+                    startForeground(NOTIF_ID, notification, type)
+                    return
+                } catch (e: Exception) {
+                    Log.w(TAG, "Typed startForeground failed, falling back", e)
+                }
+            }
+        }
+
+        try {
+            startForeground(NOTIF_ID, notification)
+        } catch (e: Exception) {
+            Log.w(TAG, "startForeground failed", e)
+        }
+    }
+
+    private fun buildNotification(text: String): Notification {
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        return builder
+            .setContentTitle("SafeStep")
+            .setContentText(text)
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setOngoing(true)
+            .build()
+    }
+
+    private fun updateNotification(text: String) {
+        runCatching {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(NOTIF_ID, buildNotification(text))
+        }
+    }
+
+    // ---------------------------------------------------------
+    //  Public controls used by the screen
+    // ---------------------------------------------------------
+    fun isConnected(): Boolean = ble.isReady()
+
+    fun connect() {
+        wantConnection = true
+        if (!hasBlePermissions()) {
+            setStatus("Bluetooth permission is missing. Allow it and tap Connect again.")
+            return
+        }
+        startReconnectLoop()
+        ble.startScan()
+    }
+
+    fun disconnectGlasses() {
+        wantConnection = false
+        reconnectRunning = false
+        footPilot.stop()
+        sessionActive = false
+        ble.disconnect()
+        setStatus("Glasses disconnected")
+    }
+
+    fun speak(text: String) {
+        if (!sessionActive || !ble.isReady()) return
+        voice.say(text, false)
+    }
+
+    /**
+     * For something the wearer asked for on purpose (Where am I, a test buzz).
+     * It answers even before the glasses are connected, because the person
+     * tapped the button and is waiting for an answer.
+     */
+    fun speakNow(text: String) {
+        if (!prefs.getBool(Prefs.VOICE_MASTER, true)) return
+        voice.say(text, false)
+    }
+
+    fun refreshVoice() {
+        voice.enabled = prefs.getBool(Prefs.VOICE_MASTER, true)
+    }
+
+    fun savedDestination(): String = footPilot.destinationName()
+
+    fun setDestination(name: String, lat: Double, lng: Double) =
+        footPilot.setDestination(name, lat, lng)
+
+    fun searchDestination(text: String) = footPilot.searchDestination(text)
+
+    fun startNavigation() = footPilot.start()
+
+    fun stopNavigation() = footPilot.stop()
+
+    fun whereAmI() = footPilot.whereAmI()
+
+    // ---------------------------------------------------------
+    //  Camera safety (used by CameraSafetyService)
+    // ---------------------------------------------------------
+    fun safetyBuzz(code: String, ttlMs: Int) {
+        // Off means off: the master switch silences everything at once.
+        if (!prefs.getBool(Prefs.SAFESTEP_ON, true)) return
+        // Quiet while disconnected: nothing buzzes or vibrates until the
+        // glasses are actually connected.
+        if (!ble.isReady()) return
+        if (!prefs.getBool(Prefs.VIB_SAFETY, true)) return
+        if (!prefs.getBool(Prefs.VIB_MASTER, true)) return
+        // Old glasses firmware only knows the single danger pattern. Sending
+        // it a code it does not know would be silence, so fall back to that
+        // one pattern instead of buzzing nothing.
+        val safeCode = when {
+            ble.hasPatternSet() -> code
+            // Old glasses have no soft first stage: staying quiet is better
+            // than sounding a full danger at two metres.
+            code == "C" -> return
+            // Old glasses know the old uncertain pattern, so use it for the
+            // "I am not sure" state rather than nothing.
+            code == "Q" -> "U"
+            code in NEW_PATTERNS -> "D"
+            else -> code
+        }
+        ble.send(safeCode, ttlMs)
+    }
+
+    fun safetySay(text: String, urgent: Boolean) {
+        if (!prefs.getBool(Prefs.SAFESTEP_ON, true)) return
+        if (!sessionActive || !ble.isReady()) return
+        if (!prefs.getBool(Prefs.VOICE_SAFETY, true)) return
+        voice.say(text, urgent)
+    }
+
+    fun safetyStatus(text: String) = setStatus(text)
+
+    /** Test button: buzz one pattern on the glasses. */
+    fun testPattern(code: String, ttlMs: Int) {
+        if (!ble.isReady()) {
+            voice.say("Glasses are not connected.")
+            return
+        }
+        ble.send(code, ttlMs)
+    }
+
+    // ---------------------------------------------------------
+    //  Voice / nav callbacks
+    // ---------------------------------------------------------
+    private val navCallback = object : FootPilot.Callback {
+
+        override fun navBuzz(code: String, ttlMs: Int) {
+            if (prefs.getBool(Prefs.VIB_NAV, true) && prefs.getBool(Prefs.VIB_MASTER, true)) {
+                ble.send(code, ttlMs)
+            }
+        }
+
+        override fun navSay(text: String) {
+            if (!sessionActive || !ble.isReady()) return
+            if (prefs.getBool(Prefs.VOICE_NAV, true)) voice.say(text, false)
+        }
+
+        override fun navSayNow(text: String) {
+            if (prefs.getBool(Prefs.VOICE_NAV, true)) voice.say(text, false)
+        }
+
+        override fun navPoint(lat: Double, lng: Double, name: String) {
+            main.post { mapPointListener?.invoke(lat, lng, name) }
+        }
+
+        override fun navStatus(text: String) {
+            setStatus(text)
+        }
+
+        override fun navRoute(geoJson: String) {
+            main.post { routeListener?.invoke(geoJson) }
+        }
+
+        override fun navClear() {
+            main.post { routeListener?.invoke("") }
+        }
+    }
+
+    // ---------------------------------------------------------
+    //  BLE callbacks
+    // ---------------------------------------------------------
+    override fun onStatus(text: String) {
+        setStatus(text)
+    }
+
+    override fun onGlassesReady() {
+        sessionActive = true
+        setStatus("Glasses connected. SafeStep is ready.")
+        voice.say("Glasses connected. SafeStep is ready.")
+        main.post { connectedListener?.invoke(true) }
+    }
+
+    override fun onGlassesLost(reason: String) {
+        setStatus(reason)
+        main.post { connectedListener?.invoke(false) }
+
+        if (wantConnection) {
+            // Not the user's choice, so say it out loud — but never vibrate:
+            // the phone stays calm whenever the glasses are not connected.
+            if (sessionActive) voice.say("Glasses disconnected. Stop and reconnect.", true)
+            startReconnectLoop()
+        } else {
+            // The user chose this: stay quiet.
+        }
+    }
+
+    private fun setStatus(text: String) {
+        currentStatus = text
+        updateNotification(text)
+        main.post { statusListener?.invoke(text) }
+    }
+
+    // ---------------------------------------------------------
+    //  Reconnecting
+    // ---------------------------------------------------------
+    private fun startReconnectLoop() {
+        if (reconnectRunning) return
+        reconnectRunning = true
+        main.postDelayed(reconnectTask, 12000L)
+    }
+
+    private val reconnectTask = object : Runnable {
+        override fun run() {
+            if (!wantConnection) {
+                reconnectRunning = false
+                return
+            }
+            if (!ble.isReady()) {
+                setStatus("Reconnecting to the glasses...")
+                ble.startScan()
+                main.postDelayed(this, 20000L)
+            } else {
+                reconnectRunning = false
+            }
+        }
+    }
+
+    // ---------------------------------------------------------
+    //  Battery
+    // ---------------------------------------------------------
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: return
+            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+            if (level < 0 || scale <= 0) return
+            onBatteryLevel(level * 100 / scale)
+        }
+    }
+
+    private fun onBatteryLevel(percent: Int) {
+        val threshold = when {
+            percent <= 5 -> 5
+            percent <= 10 -> 10
+            percent <= 20 -> 20
+            else -> 0
+        }
+        updateNotification(
+            if (percent in 1..100) "$currentStatus — phone battery $percent%"
+            else currentStatus
+        )
+        if (threshold == 0) return
+        if (lastBatteryWarn <= threshold) return
+        lastBatteryWarn = threshold
+
+        // Buzz on the glasses with the low-battery pattern. Only vibrate while
+        // the link is up, so a disconnected phone never hums by itself.
+        if (ble.isReady()) ble.send("K", 3500)
+        if (sessionActive && prefs.getBool(Prefs.VOICE_BATTERY, true)) {
+            voice.say("Phone battery low, $percent percent. Please charge soon.", true)
+        }
+    }
+
+    // ---------------------------------------------------------
+    //  Four-shake launch (optional slider)
+    // ---------------------------------------------------------
+    private fun startShakeWatch() {
+        // On by default, so four shakes work without setting anything up.
+        if (!prefs.getBool(Prefs.TRIGGER_SHAKE, true)) return
+        val sm = getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return
+        val accel = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+        sensorManager = sm
+        shakeAccel = accel
+        sm.registerListener(shakeListener, accel, SensorManager.SENSOR_DELAY_GAME)
+    }
+
+    private fun stopShakeWatch() {
+        sensorManager?.unregisterListener(shakeListener)
+        sensorManager = null
+        shakeAccel = null
+    }
+
+    fun restartShakeWatch() {
+        stopShakeWatch()
+        startShakeWatch()
+    }
+
+    private val shakeListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            val x = event.values[0]
+            val y = event.values[1]
+            val z = event.values[2]
+            val g = sqrt(x * x + y * y + z * z) / SensorManager.GRAVITY_EARTH
+            if (g < 1.95f) return
+
+            val now = System.currentTimeMillis()
+            if (now - shakeWindowStart > 3000L) {
+                shakeWindowStart = now
+                shakeHits = 0
+            }
+            shakeHits++
+            if (shakeHits >= 4) {
+                shakeHits = 0
+                shakeWindowStart = 0L
+                if (prefs.getBool(Prefs.TRIGGER_SHAKE, true)) {
+                    openApp()
+                    // If the app is already on screen, this still does
+                    // something useful: it looks for the glasses.
+                    if (!ble.isReady()) connect()
+                }
+            }
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+    }
+
+    private fun openApp() {
+        val intent = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        runCatching { startActivity(intent) }
+    }
+
+    // ---------------------------------------------------------
+    //  Helpers
+    // ---------------------------------------------------------
+    private fun hasBlePermissions(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) ==
+                PackageManager.PERMISSION_GRANTED &&
+                checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) ==
+                PackageManager.PERMISSION_GRANTED
+        } else {
+            checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED
+        }
+    }
+}

@@ -1,0 +1,535 @@
+package com.safestep.app
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Handler
+import android.os.Looper
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import kotlin.math.roundToInt
+
+/**
+ * FootPilot — walking navigation.
+ *
+ * No account, no API key:
+ *  - the destination comes from the map (a tap) or OpenStreetMap search;
+ *  - the walking route comes from the free OSRM walking service;
+ *  - the position comes from the phone's own GPS.
+ *
+ * Behaviour, as agreed:
+ *   straight ahead          -> no vibration
+ *   turn coming up (< 40 m) -> one short buzz on that side + voice
+ *   turn now (< 12 m)       -> long buzzes on that side + voice
+ *   off route               -> recalculating pattern + voice
+ *   arrived                 -> long-short-long on both + voice
+ */
+class FootPilot(
+    private val context: Context,
+    private val prefs: Prefs,
+    private val cb: Callback
+) {
+
+    interface Callback {
+        fun navBuzz(code: String, ttlMs: Int)
+        fun navSay(text: String)
+
+        /** Answers a button the wearer tapped, even before Connect. */
+        fun navSayNow(text: String)
+        fun navStatus(text: String)
+        fun navRoute(geoJson: String)
+        fun navClear()
+
+        /** Centre the map here (used by "Where am I?"). */
+        fun navPoint(lat: Double, lng: Double, name: String)
+    }
+
+    private data class NavStep(
+        val instruction: String,
+        val side: Int,        // -1 = left, 0 = straight, 1 = right
+        val endLat: Double,
+        val endLng: Double,
+        val distanceM: Int
+    )
+
+    private val main = Handler(Looper.getMainLooper())
+    private val lm: LocationManager? =
+        context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+
+    private var steps: ArrayList<NavStep> = ArrayList()
+    private var destination: String = ""
+    private var destLat: Double = 0.0
+    private var destLng: Double = 0.0
+    private var totalMeters: Int = 0
+    private var stepIndex: Int = 0
+    private var announcedApproach: Boolean = false
+    private var navigating: Boolean = false
+    private var lastRecalcAt: Long = 0L
+    private var lastAnnouncedBucket: Int = -1
+    private var lastFix: Location? = null
+    private var awaitingWhere = false
+
+    fun isNavigating(): Boolean = navigating
+
+    fun destinationName(): String = destination
+
+    fun hasDestination(): Boolean = destination.isNotBlank() && (destLat != 0.0 || destLng != 0.0)
+
+    fun loadSavedDestination() {
+        destination = prefs.getString(Prefs.DESTINATION, "")
+        destLat = prefs.getString(Prefs.DEST_LAT, "0").toDoubleOrNull() ?: 0.0
+        destLng = prefs.getString(Prefs.DEST_LNG, "0").toDoubleOrNull() ?: 0.0
+    }
+
+    /** A place chosen on the map. */
+    fun setDestination(name: String, lat: Double, lng: Double) {
+        destination = name.trim().ifBlank { "your destination" }
+        destLat = lat
+        destLng = lng
+        prefs.setString(Prefs.DESTINATION, destination)
+        prefs.setString(Prefs.DEST_LAT, lat.toString())
+        prefs.setString(Prefs.DEST_LNG, lng.toString())
+        cb.navStatus("Destination: $destination")
+        cb.navSay("Destination set to $destination. Tap start walking.")
+    }
+
+    /** Spoken destination: OpenStreetMap finds the place, free of charge. */
+    fun searchDestination(query: String) {
+        val text = query.trim()
+        if (text.isBlank()) return
+        cb.navStatus("Looking for $text…")
+        Thread {
+            val found = geocode(text)
+            main.post {
+                if (found == null) {
+                    cb.navStatus("I could not find $text. Try the map instead.")
+                    cb.navSay("I could not find $text. Tap the map to choose the place.")
+                } else {
+                    setDestination(found.first, found.second, found.third)
+                }
+            }
+        }.start()
+    }
+
+    private fun geocode(text: String): Triple<String, Double, Double>? {
+        return try {
+            val url = URL(
+                "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1" +
+                    "&accept-language=en&q=" + URLEncoder.encode(text, "UTF-8")
+            )
+            val conn = url.openConnection() as HttpURLConnection
+            conn.connectTimeout = 12000
+            conn.readTimeout = 15000
+            conn.setRequestProperty("User-Agent", "SafeStep/0.4 (Android walking aid)")
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            conn.disconnect()
+            val list = org.json.JSONArray(body)
+            if (list.length() == 0) return null
+            val one = list.getJSONObject(0)
+            val name = one.optString("display_name")
+                .split(",").take(3).joinToString(", ").trim()
+            Triple(name, one.getString("lat").toDouble(), one.getString("lon").toDouble())
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    // ---------------------------------------------------------
+    //  Start / stop
+    // ---------------------------------------------------------
+    fun start() {
+        if (!hasDestination()) {
+            cb.navStatus("Tap the map to choose where to go")
+            cb.navSay("Choose where to go on the map first.")
+            return
+        }
+
+        val fix = currentLocation()
+        if (fix == null) {
+            cb.navStatus("No GPS yet. Go outdoors and try again")
+            cb.navSay("I cannot find your location yet. Go outdoors and try again.")
+            return
+        }
+
+        navigating = true
+        steps = ArrayList()
+        stepIndex = 0
+        announcedApproach = false
+        lastAnnouncedBucket = -1
+        lastRecalcAt = 0L
+
+        cb.navStatus("Finding a walking route…")
+        requestRoute(fix, false)
+        startLocationUpdates()
+    }
+
+    fun stop() {
+        if (!navigating) {
+            cb.navStatus("Navigation is already stopped")
+            return
+        }
+        navigating = false
+        steps = ArrayList()
+        stepIndex = 0
+        stopLocationUpdates()
+        cb.navClear()
+        cb.navStatus("Navigation stopped")
+    }
+
+    /**
+     * Say exactly where the wearer is: the road/area from OpenStreetMap, the
+     * GPS accuracy, and, if a walk is running, what comes next.
+     */
+    fun whereAmI() {
+        val loc = lastFix ?: currentLocation()
+        if (loc == null) {
+            cb.navStatus("Finding your exact location…")
+            cb.navSayNow("Looking for your location. Go outdoors if this takes a while.")
+            awaitingWhere = true
+            startLocationUpdates()
+            // Do not wait forever if the phone has no fix at all.
+            main.postDelayed({
+                if (awaitingWhere) {
+                    awaitingWhere = false
+                    cb.navStatus("No GPS yet. Go outside and try again")
+                    cb.navSayNow("I cannot find your location yet. Go outside and try again.")
+                }
+            }, 15000L)
+            return
+        }
+        reportWhere(loc)
+    }
+
+    private fun reportWhere(loc: Location) {
+        awaitingWhere = false
+        lastFix = loc
+        val lat = loc.latitude
+        val lng = loc.longitude
+        cb.navPoint(lat, lng, "You are here")
+
+        var next = ""
+        if (navigating && stepIndex < steps.size) {
+            val target = steps[stepIndex]
+            val d = FloatArray(1)
+            Location.distanceBetween(lat, lng, target.endLat, target.endLng, d)
+            val dist = d[0]
+            next = " Next: ${target.instruction.lowercase()}, ${dist.roundToInt()} metres. " +
+                "About ${remainingMeters(dist)} metres in total."
+        }
+
+        Thread {
+            val address = reverseGeocode(lat, lng)
+            main.post {
+                val where = address
+                    ?: "latitude ${String.format("%.5f", lat)}, longitude ${String.format("%.5f", lng)}"
+                val accuracy = loc.accuracy.roundToInt()
+                val near = if (accuracy > 0) " Accurate to about $accuracy metres." else ""
+                val text = "You are at $where.$near$next"
+                cb.navStatus("You are at $where")
+                cb.navSayNow(text)
+            }
+        }.start()
+    }
+
+    /** The street or area name for a point, free from OpenStreetMap. */
+    private fun reverseGeocode(lat: Double, lng: Double): String? {
+        return try {
+            val url = URL(
+                "https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18" +
+                    "&accept-language=en&lat=$lat&lon=$lng"
+            )
+            val conn = url.openConnection() as HttpURLConnection
+            conn.connectTimeout = 8000
+            conn.readTimeout = 10000
+            conn.setRequestProperty("User-Agent", "SafeStep/0.5 (Android walking aid)")
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            conn.disconnect()
+            val obj = JSONObject(body)
+            val name = obj.optString("display_name", "")
+            name.split(",").take(3).joinToString(", ").trim().ifBlank { null }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    // ---------------------------------------------------------
+    //  Route from the free OSRM walking service
+    // ---------------------------------------------------------
+    private fun requestRoute(origin: Location, recalc: Boolean) {
+        val urlText = "https://router.project-osrm.org/route/v1/foot/" +
+            "${origin.longitude},${origin.latitude};$destLng,$destLat" +
+            "?overview=full&geometries=geojson&steps=true"
+
+        Thread {
+            val body: String
+            try {
+                val conn = URL(urlText).openConnection() as HttpURLConnection
+                conn.connectTimeout = 15000
+                conn.readTimeout = 25000
+                conn.setRequestProperty("User-Agent", "SafeStep/0.4 (Android walking aid)")
+                body = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+            } catch (e: Exception) {
+                main.post {
+                    cb.navStatus("No internet for the route")
+                    cb.navSay("I could not reach the route service. Check your internet.")
+                }
+                return@Thread
+            }
+
+            try {
+                val root = JSONObject(body)
+                if (root.optString("code") != "Ok") {
+                    main.post {
+                        navigating = false
+                        stopLocationUpdates()
+                        cb.navStatus("No walking route found")
+                        cb.navSay("I could not find a walking route there. Try a closer place.")
+                    }
+                    return@Thread
+                }
+
+                val route = root.getJSONArray("routes").getJSONObject(0)
+                val total = route.getDouble("distance").roundToInt()
+                val minutes = (route.getDouble("duration") / 60.0).roundToInt().coerceAtLeast(1)
+                val geoJson = route.getJSONObject("geometry").toString()
+                val arr = route.getJSONArray("legs").getJSONObject(0).getJSONArray("steps")
+
+                val parsed = ArrayList<NavStep>()
+                for (i in 0 until arr.length()) {
+                    val s = arr.getJSONObject(i)
+                    val man = s.optJSONObject("maneuver")
+                    val type = man?.optString("type") ?: "continue"
+                    if (type == "arrive") continue
+
+                    val modifier = man?.optString("modifier") ?: ""
+                    val road = s.optString("name").trim()
+                    val side = sideOf(modifier)
+                    val text = textOf(type, modifier, road)
+
+                    var endLat = man?.optJSONArray("location")?.optDouble(1) ?: destLat
+                    var endLng = man?.optJSONArray("location")?.optDouble(0) ?: destLng
+                    val geom = s.optJSONObject("geometry")
+                    if (geom != null) {
+                        val c = geom.optJSONArray("coordinates")
+                        if (c != null && c.length() > 0) {
+                            val last = c.getJSONArray(c.length() - 1)
+                            endLng = last.getDouble(0)
+                            endLat = last.getDouble(1)
+                        }
+                    }
+
+                    parsed.add(
+                        NavStep(
+                            instruction = text,
+                            side = side,
+                            endLat = endLat,
+                            endLng = endLng,
+                            distanceM = s.optDouble("distance", 0.0).roundToInt()
+                        )
+                    )
+                }
+
+                main.post {
+                    if (!navigating && !recalc) return@post
+                    steps = parsed
+                    totalMeters = total
+                    stepIndex = 0
+                    announcedApproach = false
+                    lastAnnouncedBucket = -1
+                    cb.navRoute(geoJson)
+                    cb.navStatus("Route ready: $total metres, about $minutes minutes")
+                    if (recalc) {
+                        cb.navSay("New route ready. Continue.")
+                    } else {
+                        cb.navSay(
+                            "Route ready. $total metres, about $minutes minutes. " +
+                                "Walk straight until you feel a buzz."
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                main.post {
+                    navigating = false
+                    stopLocationUpdates()
+                    cb.navStatus("Could not read the route")
+                    cb.navSay("I could not read the route. Please try again.")
+                }
+            }
+        }.start()
+    }
+
+    private fun sideOf(modifier: String): Int {
+        val m = modifier.lowercase()
+        return when {
+            m.contains("left") -> -1
+            m.contains("right") -> 1
+            else -> 0
+        }
+    }
+
+    private fun textOf(type: String, modifier: String, road: String): String {
+        val onto = if (road.isNotBlank()) " onto $road" else ""
+        val m = modifier.lowercase()
+        return when (type.lowercase()) {
+            "depart" -> "Start walking"
+            "turn", "end of road", "fork", "on ramp", "off ramp", "merge" -> when {
+                m.contains("left") -> "Turn left$onto"
+                m.contains("right") -> "Turn right$onto"
+                else -> "Continue straight$onto"
+            }
+            "roundabout", "rotary" -> "Take the roundabout"
+            "new name", "continue", "straight", "notification" -> "Continue straight$onto"
+            else -> "Continue straight$onto"
+        }
+    }
+
+    // ---------------------------------------------------------
+    //  GPS
+    // ---------------------------------------------------------
+    @SuppressLint("MissingPermission")
+    private fun currentLocation(): Location? {
+        val m = lm ?: return null
+        return try {
+            val gps = m.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+            val network = m.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+            val passive = m.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER)
+            listOfNotNull(gps, network, passive).maxByOrNull { it.time }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startLocationUpdates() {
+        val m = lm ?: return
+        try {
+            if (m.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                m.requestLocationUpdates(
+                    LocationManager.GPS_PROVIDER, 1000L, 1f,
+                    locationListener, Looper.getMainLooper()
+                )
+            }
+            if (m.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                m.requestLocationUpdates(
+                    LocationManager.NETWORK_PROVIDER, 2000L, 3f,
+                    locationListener, Looper.getMainLooper()
+                )
+            }
+        } catch (e: SecurityException) {
+            cb.navStatus("Location permission is needed for navigation")
+        }
+    }
+
+    private fun stopLocationUpdates() {
+        try {
+            lm?.removeUpdates(locationListener)
+        } catch (e: Exception) {
+            // nothing to do
+        }
+    }
+
+    private val locationListener = object : LocationListener {
+        override fun onLocationChanged(location: Location) {
+            handleFix(location)
+        }
+
+        override fun onProviderEnabled(provider: String) {}
+        override fun onProviderDisabled(provider: String) {}
+    }
+
+    // ---------------------------------------------------------
+    //  Guidance
+    // ---------------------------------------------------------
+    private fun handleFix(loc: Location) {
+        lastFix = loc
+        if (awaitingWhere) {
+            reportWhere(loc)
+            return
+        }
+        if (!navigating || steps.isEmpty()) return
+        if (stepIndex >= steps.size) {
+            arrived()
+            return
+        }
+
+        val target = steps[stepIndex]
+        val d = FloatArray(1)
+        Location.distanceBetween(loc.latitude, loc.longitude, target.endLat, target.endLng, d)
+        val dist = d[0]
+
+        // Clearly away from the route: rebuild it.
+        if (dist > 150f && stepIndex < steps.size - 1) {
+            val now = System.currentTimeMillis()
+            if (now - lastRecalcAt > 20000) {
+                lastRecalcAt = now
+                cb.navBuzz("Y", 2500)
+                cb.navStatus("Off route. Recalculating")
+                cb.navSay("You are off the route. Finding a new way.")
+                requestRoute(loc, true)
+            }
+            return
+        }
+
+        // One short buzz on that side before the turn.
+        if (target.side != 0 && !announcedApproach && dist < 40f) {
+            announcedApproach = true
+            cb.navBuzz(if (target.side < 0) "AL" else "AR", 600)
+            cb.navSay(
+                "${if (target.side < 0) "Left" else "Right"} turn in ${dist.roundToInt()} metres."
+            )
+        }
+
+        // The turn itself.
+        if (dist < 12f) {
+            when {
+                target.side < 0 -> {
+                    cb.navBuzz("L", 1600)
+                    cb.navSay("Turn left now.")
+                }
+                target.side > 0 -> {
+                    cb.navBuzz("R", 1600)
+                    cb.navSay("Turn right now.")
+                }
+                else -> cb.navSay("Keep going straight.")
+            }
+            stepIndex++
+            announcedApproach = false
+            if (stepIndex >= steps.size) {
+                arrived()
+            } else {
+                cb.navStatus("Next: ${steps[stepIndex].instruction}")
+            }
+            return
+        }
+
+        // Optional distance announcements, off unless the user turns them on.
+        if (prefs.getBool(Prefs.VOICE_DISTANCE, false)) {
+            val remaining = remainingMeters(dist)
+            val bucket = (remaining / 200) * 200
+            if (bucket >= 200 && bucket != lastAnnouncedBucket) {
+                lastAnnouncedBucket = bucket
+                cb.navSay("About $bucket metres to go.")
+            }
+        }
+    }
+
+    private fun remainingMeters(distToNextTurn: Float): Int {
+        var sum = distToNextTurn.toInt()
+        for (i in stepIndex + 1 until steps.size) sum += steps[i].distanceM
+        return sum
+    }
+
+    private fun arrived() {
+        if (!navigating) return
+        navigating = false
+        stopLocationUpdates()
+        cb.navStatus("You have arrived")
+        cb.navBuzz("Z", 3000)
+        cb.navSay("You have reached your destination.")
+    }
+}

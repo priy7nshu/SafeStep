@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SafeStep</string>
+
+    <string name="status_idle">Glasses not connected. Tap CONNECT GLASSES.</string>
+    <string name="permission_needed">Permission is needed. Tap CONNECT GLASSES again and choose Allow.</string>
+
+    <string name="safety_note">SafeStep is an experimental assistance device. It supports, but never replaces, a white cane, a guide dog, or your own care at a crossing.</string>
+
+    <string name="accessibility_desc">Lets SafeStep open when you press Volume Up and Volume Down together, without looking at the screen.</string>
+</resources>

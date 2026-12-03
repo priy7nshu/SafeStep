@@ -1,0 +1,1159 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_screen">
+
+    <!-- =========================================================
+         The normal app. This whole block gets blurred behind the
+         Connect card the first time the screen is opened.
+         ========================================================= -->
+    <LinearLayout
+        android:id="@+id/appContent"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <!-- Header -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="22dp"
+            android:paddingTop="18dp"
+            android:paddingEnd="22dp">
+
+            <TextView
+                android:layout_width="46dp"
+                android:layout_height="46dp"
+                android:layout_marginEnd="12dp"
+                android:background="@drawable/bg_logo"
+                android:gravity="center"
+                android:text="🥑"
+                android:textSize="22sp" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="SafeStep"
+                    android:textColor="#FF241C3B"
+                    android:textSize="24sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="FootPilot inside"
+                    android:textColor="#FFA8620A"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- One line status -->
+        <TextView
+            android:id="@+id/statusText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="22dp"
+            android:layout_marginTop="14dp"
+            android:layout_marginEnd="22dp"
+            android:background="@drawable/bg_pill"
+            android:paddingStart="16dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="10dp"
+            android:text="@string/status_idle"
+            android:textColor="#FF2A2145"
+            android:textSize="14sp" />
+
+        <!-- ============ PAGES ============ -->
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <!-- HOME PAGE -->
+            <ScrollView
+                android:id="@+id/pageHome"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:fillViewport="true"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="22dp"
+                    android:paddingTop="18dp"
+                    android:paddingEnd="22dp"
+                    android:paddingBottom="26dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Hi there 👋"
+                        android:textColor="#FF241C3B"
+                        android:textSize="28sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Your glasses are the buzzer. Connect them once and SafeStep does the rest."
+                        android:textColor="#FF6E6790"
+                        android:textSize="15sp" />
+
+                    <!-- The whole system, in one slide -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="18dp"
+                        android:background="@drawable/bg_master"
+                        android:elevation="2dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="20dp"
+                        android:paddingTop="16dp"
+                        android:paddingEnd="14dp"
+                        android:paddingBottom="16dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="SAFESTEP"
+                                android:textColor="#FFFBF6FF"
+                                android:textSize="12sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/masterStateText"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="3dp"
+                                android:text="On — watching and buzzing"
+                                android:textColor="#FFFFFFFF"
+                                android:textSize="19sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="3dp"
+                                android:text="Slide off for silence, anywhere, at once."
+                                android:textColor="#DDFBF6FF"
+                                android:textSize="13sp" />
+                        </LinearLayout>
+
+                        <Switch
+                            android:id="@+id/swSafeStepOn"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="10dp"
+                            android:contentDescription="SafeStep on or off"
+                            android:minHeight="48dp"
+                            android:thumbTint="#FFFFFFFF"
+                            android:trackTint="#9937A052" />
+                    </LinearLayout>
+
+                    <!-- Connect card -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="18dp"
+                        android:background="@drawable/bg_card"
+                        android:orientation="vertical"
+                        android:padding="20dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="YOUR GLASSES"
+                            android:textColor="#FF6C4BE0"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/homeStatus"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:text="Not connected yet"
+                            android:textColor="#FF241C3B"
+                            android:textSize="20sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:text="Switch the glasses on. Both motors buzz once."
+                            android:textColor="#FF6E6790"
+                            android:textSize="14sp" />
+
+                        <Button
+                            android:id="@+id/homeConnectButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="16dp"
+                            android:background="@drawable/bg_connect"
+                            android:minHeight="78dp"
+                            android:text="CONNECT GLASSES"
+                            android:textColor="#FFFFFFFF"
+                            android:textSize="19sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <!-- Quick actions -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:baselineAligned="false"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:id="@+id/homeOpenCamera"
+                            android:layout_width="0dp"
+                            android:layout_height="120dp"
+                            android:layout_marginEnd="7dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_soft_card"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="📷"
+                                android:textSize="28sp" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:text="Camera view"
+                                android:textColor="#FF4A2FA8"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/homeOpenMap"
+                            android:layout_width="0dp"
+                            android:layout_height="120dp"
+                            android:layout_marginStart="7dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_soft_card"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="🗺️"
+                                android:textSize="28sp" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:text="Walk somewhere"
+                                android:textColor="#FF4A2FA8"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- Voice card -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:background="@drawable/bg_card"
+                        android:orientation="vertical"
+                        android:paddingStart="18dp"
+                        android:paddingTop="8dp"
+                        android:paddingEnd="18dp"
+                        android:paddingBottom="8dp">
+
+                        <Switch
+                            android:id="@+id/swVoiceMaster"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="62dp"
+                            android:text="Talk to me (voice)"
+                            android:textColor="#FF241C3B"
+                            android:textSize="16sp"
+                            android:thumbTint="#FF6C4BE0"
+                            android:trackTint="#666C4BE0" />
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:background="#142A2145" />
+
+                        <Switch
+                            android:id="@+id/swSafetyVib"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="62dp"
+                            android:text="Buzz my glasses"
+                            android:textColor="#FF241C3B"
+                            android:textSize="16sp"
+                            android:thumbTint="#FF6C4BE0"
+                            android:trackTint="#666C4BE0" />
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:background="#142A2145" />
+
+                        <Switch
+                            android:id="@+id/swSafetyVoice"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="62dp"
+                            android:text="Voice warnings for danger"
+                            android:textColor="#FF241C3B"
+                            android:textSize="16sp"
+                            android:thumbTint="#FF6C4BE0"
+                            android:trackTint="#666C4BE0" />
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:background="#142A2145" />
+
+                        <Switch
+                            android:id="@+id/swVoiceBattery"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="62dp"
+                            android:text="Phone battery warning"
+                            android:textColor="#FF241C3B"
+                            android:textSize="16sp"
+                            android:thumbTint="#FF6C4BE0"
+                            android:trackTint="#666C4BE0" />
+                    </LinearLayout>
+
+                    <!-- Opening shortcuts -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:background="@drawable/bg_card"
+                        android:orientation="vertical"
+                        android:paddingStart="18dp"
+                        android:paddingTop="14dp"
+                        android:paddingEnd="18dp"
+                        android:paddingBottom="16dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="OPEN WITHOUT LOOKING"
+                            android:textColor="#FF6C4BE0"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <Switch
+                            android:id="@+id/swTriggerVolume"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:minHeight="58dp"
+                            android:text="Volume Up + Volume Down"
+                            android:textColor="#FF241C3B"
+                            android:textSize="15sp"
+                            android:thumbTint="#FF6C4BE0"
+                            android:trackTint="#666C4BE0" />
+
+                        <Switch
+                            android:id="@+id/swTriggerShake"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="58dp"
+                            android:text="Shake the phone four times"
+                            android:textColor="#FF241C3B"
+                            android:textSize="15sp"
+                            android:thumbTint="#FF6C4BE0"
+                            android:trackTint="#666C4BE0" />
+
+                        <TextView
+                            android:id="@+id/shortcutStatus"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:text="Not active yet. Tap the button below, then turn SafeStep on in the list."
+                            android:textColor="#FF6E6790"
+                            android:textSize="13sp" />
+
+                        <Button
+                            android:id="@+id/accessibilityButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:background="@drawable/bg_btn_ghost"
+                            android:minHeight="54dp"
+                            android:text="Open Accessibility settings"
+                            android:textAllCaps="false"
+                            android:textColor="#FF4A2FA8"
+                            android:textSize="14sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:text="@string/safety_note"
+                        android:textColor="#FF8B84A0"
+                        android:textSize="12sp" />
+                </LinearLayout>
+            </ScrollView>
+
+            <!-- SAFESTEP PAGE -->
+            <ScrollView
+                android:id="@+id/pageSafe"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:fillViewport="true"
+                android:scrollbars="none"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="22dp"
+                    android:paddingTop="18dp"
+                    android:paddingEnd="22dp"
+                    android:paddingBottom="26dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="SafeStep"
+                        android:textColor="#FF241C3B"
+                        android:textSize="28sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="What the camera sees right now. It keeps watching when the screen is off."
+                        android:textColor="#FF6E6790"
+                        android:textSize="15sp" />
+
+                    <!-- Live camera card: upright, so the whole path ahead fits -->
+                    <FrameLayout
+                        android:id="@+id/cameraCard"
+                        android:layout_width="match_parent"
+                        android:layout_height="420dp"
+                        android:layout_marginTop="16dp"
+                        android:background="@drawable/bg_preview"
+                        android:clipToOutline="true"
+                        android:elevation="2dp">
+
+                        <androidx.camera.view.PreviewView
+                            android:id="@+id/cameraPreview"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:visibility="gone"
+                            app:implementationMode="compatible"
+                            app:scaleType="fitCenter" />
+
+                        <TextView
+                            android:id="@+id/cameraPlaceholder"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:gravity="center"
+                            android:padding="24dp"
+                            android:text="📷\n\nCamera is paused.\nTurn it on below."
+                            android:textColor="#FFA99FBF"
+                            android:textSize="16sp" />
+
+                        <!-- The green boxes: what it is and how far away. -->
+                        <com.safestep.app.DetectionOverlay
+                            android:id="@+id/cameraOverlay"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent" />
+
+                        <TextView
+                            android:id="@+id/seenChips"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="start|bottom"
+                            android:layout_margin="14dp"
+                            android:background="@drawable/bg_chip"
+                            android:paddingStart="14dp"
+                            android:paddingTop="7dp"
+                            android:paddingEnd="14dp"
+                            android:paddingBottom="7dp"
+                            android:text="Nothing in the way"
+                            android:textColor="#FF4A2FA8"
+                            android:textSize="13sp"
+                            android:textStyle="bold"
+                            android:visibility="gone" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="end|top"
+                            android:layout_margin="14dp"
+                            android:background="#99000000"
+                            android:paddingStart="12dp"
+                            android:paddingTop="5dp"
+                            android:paddingEnd="12dp"
+                            android:paddingBottom="5dp"
+                            android:text="LIVE"
+                            android:textColor="#FFFFFFFF"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </FrameLayout>
+
+                    <TextView
+                        android:id="@+id/cameraStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="Camera is off."
+                        android:textColor="#FF6E6790"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Green = far away · amber = getting close, a quiet double tap · red = very close, the full pattern. If the AI is unsure it says so instead of guessing."
+                        android:textColor="#FF8B84A0"
+                        android:textSize="12sp" />
+
+                    <!-- The key, reachable without hunting: opens a window -->
+                    <Button
+                        android:id="@+id/keyButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_btn_soft"
+                        android:minHeight="56dp"
+                        android:text="Add the free Google key"
+                        android:textAllCaps="false"
+                        android:textColor="#FF241C3B"
+                        android:textSize="15sp" />
+
+                    <!-- Camera switch -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_card"
+                        android:orientation="vertical"
+                        android:paddingStart="18dp"
+                        android:paddingEnd="18dp"
+                        android:paddingBottom="8dp">
+
+                        <Switch
+                            android:id="@+id/swCameraOn"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="64dp"
+                            android:text="Watch the road"
+                            android:textColor="#FF241C3B"
+                            android:textSize="16sp"
+                            android:thumbTint="#FF6C4BE0"
+                            android:trackTint="#666C4BE0" />
+
+                        <Switch
+                            android:id="@+id/swCloudEye"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="64dp"
+                            android:text="Traffic lights and walls (uses internet)"
+                            android:textColor="#FF241C3B"
+                            android:textSize="16sp"
+                            android:thumbTint="#FF6C4BE0"
+                            android:trackTint="#666C4BE0" />
+
+                        <Switch
+                            android:id="@+id/swSmartLearn"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="64dp"
+                            android:text="Learn as I walk (sharper every day)"
+                            android:textColor="#FF241C3B"
+                            android:textSize="16sp"
+                            android:thumbTint="#FF6C4BE0"
+                            android:trackTint="#666C4BE0" />
+                    </LinearLayout>
+
+                    <!-- One voice switch for each kind of warning -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_card"
+                        android:orientation="vertical"
+                        android:paddingStart="18dp"
+                        android:paddingTop="14dp"
+                        android:paddingEnd="18dp"
+                        android:paddingBottom="10dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="WHAT SHOULD SPEAK"
+                            android:textColor="#FF6C4BE0"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <Switch
+                            android:id="@+id/swVoiceVehicle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="54dp"
+                            android:text="Vehicles"
+                            android:textColor="#FF241C3B"
+                            android:textSize="15sp"
+                            android:thumbTint="#FF6C4BE0"
+                            android:trackTint="#666C4BE0" />
+
+                        <Switch
+                            android:id="@+id/swVoicePerson"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="54dp"
+                            android:text="People"
+                            android:textColor="#FF241C3B"
+                            android:textSize="15sp"
+                            android:thumbTint="#FF6C4BE0"
+                            android:trackTint="#666C4BE0" />
+
+                        <Switch
+                            android:id="@+id/swVoiceAnimal"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="54dp"
+                            android:text="Animals"
+                            android:textColor="#FF241C3B"
+                            android:textSize="15sp"
+                            android:thumbTint="#FF6C4BE0"
+                            android:trackTint="#666C4BE0" />
+
+                        <Switch
+                            android:id="@+id/swVoiceObstacle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="54dp"
+                            android:text="Walls, steps and potholes"
+                            android:textColor="#FF241C3B"
+                            android:textSize="15sp"
+                            android:thumbTint="#FF6C4BE0"
+                            android:trackTint="#666C4BE0" />
+
+                        <Switch
+                            android:id="@+id/swVoiceLight"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="54dp"
+                            android:text="Traffic lights"
+                            android:textColor="#FF241C3B"
+                            android:textSize="15sp"
+                            android:thumbTint="#FF6C4BE0"
+                            android:trackTint="#666C4BE0" />
+                    </LinearLayout>
+
+                    <!-- Plain words, no jargon -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_soft_card"
+                        android:orientation="vertical"
+                        android:padding="18dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Traffic lights and potholes (optional)"
+                            android:textColor="#FF4A2FA8"
+                            android:textSize="16sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:text="Vehicles, people and animals already work by themselves, with no key and no internet.\n\nReading light colours, potholes, walls and steps needs a free key from Google. It costs nothing, and it is only needed for those. Leave it empty and everything else still works."
+                            android:textColor="#FF3B3355"
+                            android:textSize="13sp" />
+
+                        <Button
+                            android:id="@+id/geminiHelpButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:background="@drawable/bg_btn_soft"
+                            android:minHeight="54dp"
+                            android:text="How do I get the free key?"
+                            android:textAllCaps="false"
+                            android:textColor="#FF241C3B"
+                            android:textSize="15sp" />
+
+                        <EditText
+                            android:id="@+id/geminiField"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:background="@drawable/bg_card"
+                            android:hint="Paste your key here (optional)"
+                            android:importantForAutofill="no"
+                            android:inputType="textVisiblePassword"
+                            android:minHeight="56dp"
+                            android:paddingStart="14dp"
+                            android:paddingEnd="14dp"
+                            android:textColor="#FF241C3B"
+                            android:textColorHint="#FFA1AB94"
+                            android:textSize="15sp" />
+
+                        <Button
+                            android:id="@+id/pasteGeminiButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:background="@drawable/bg_btn_soft"
+                            android:minHeight="56dp"
+                            android:text="Paste key from clipboard"
+                            android:textAllCaps="false"
+                            android:textColor="#FF241C3B"
+                            android:textSize="15sp" />
+
+                        <Button
+                            android:id="@+id/saveGeminiButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:background="@drawable/bg_btn_ghost"
+                            android:minHeight="56dp"
+                            android:text="Save key"
+                            android:textAllCaps="false"
+                            android:textColor="#FF4A2FA8"
+                            android:textSize="15sp" />
+                    </LinearLayout>
+                </LinearLayout>
+            </ScrollView>
+
+            <!-- FOOTPILOT PAGE -->
+            <ScrollView
+                android:id="@+id/pageFoot"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:fillViewport="true"
+                android:scrollbars="none"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="22dp"
+                    android:paddingTop="18dp"
+                    android:paddingEnd="22dp"
+                    android:paddingBottom="26dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="FootPilot"
+                        android:textColor="#FF241C3B"
+                        android:textSize="28sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Tap the map, then walk. Turns buzz on your glasses. No key, no account."
+                        android:textColor="#FF6E6790"
+                        android:textSize="15sp" />
+
+                    <FrameLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="360dp"
+                        android:layout_marginTop="16dp"
+                        android:background="@drawable/bg_card"
+                        android:clipToOutline="true"
+                        android:elevation="3dp">
+
+                        <WebView
+                            android:id="@+id/mapView"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent" />
+                    </FrameLayout>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="Tap anywhere on the map to drop your pin."
+                        android:textColor="#FF8B84A0"
+                        android:textSize="12sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_card"
+                        android:elevation="2dp"
+                        android:orientation="vertical"
+                        android:padding="20dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="WHERE TO?"
+                            android:textColor="#FF6C4BE0"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/destinationText"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:text="Nothing chosen yet"
+                            android:textColor="#FF241C3B"
+                            android:textSize="19sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/destButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:background="@drawable/bg_btn_soft"
+                            android:minHeight="58dp"
+                            android:text="🎤  Say it instead"
+                            android:textAllCaps="false"
+                            android:textColor="#FF241C3B"
+                            android:textSize="16sp" />
+
+                        <Button
+                            android:id="@+id/startNavButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:background="@drawable/bg_connect"
+                            android:minHeight="72dp"
+                            android:text="START WALKING"
+                            android:textColor="#FFFFFFFF"
+                            android:textSize="18sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/stopNavButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:background="@drawable/bg_btn_ghost"
+                            android:minHeight="56dp"
+                            android:text="Stop"
+                            android:textAllCaps="false"
+                            android:textColor="#FF6E6790"
+                            android:textSize="15sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_card"
+                        android:orientation="vertical"
+                        android:paddingStart="18dp"
+                        android:paddingEnd="18dp"
+                        android:paddingBottom="8dp">
+
+                        <Switch
+                            android:id="@+id/swNavVoice"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="62dp"
+                            android:text="Say the directions"
+                            android:textColor="#FF241C3B"
+                            android:textSize="16sp"
+                            android:thumbTint="#FF6C4BE0"
+                            android:trackTint="#666C4BE0" />
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:background="#142A2145" />
+
+                        <Switch
+                            android:id="@+id/swNavVib"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="62dp"
+                            android:text="Buzz my glasses at turns"
+                            android:textColor="#FF241C3B"
+                            android:textSize="16sp"
+                            android:thumbTint="#FF6C4BE0"
+                            android:trackTint="#666C4BE0" />
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:background="#142A2145" />
+
+                        <Switch
+                            android:id="@+id/swNavDistance"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="62dp"
+                            android:text="Tell me the distance left"
+                            android:textColor="#FF241C3B"
+                            android:textSize="16sp"
+                            android:thumbTint="#FF6C4BE0"
+                            android:trackTint="#666C4BE0" />
+                    </LinearLayout>
+
+                    <Button
+                        android:id="@+id/whereAmIButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_btn_ghost"
+                        android:minHeight="60dp"
+                        android:text="Where am I?"
+                        android:textAllCaps="false"
+                        android:textColor="#FF4A2FA8"
+                        android:textSize="16sp" />
+                </LinearLayout>
+            </ScrollView>
+        </FrameLayout>
+
+        <!-- ============ BOTTOM TABS ============ -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_nav_bar"
+            android:elevation="12dp"
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="10dp">
+
+            <LinearLayout
+                android:id="@+id/navHome"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@drawable/bg_nav_active"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="🏠"
+                    android:textSize="20sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Home"
+                    android:textColor="#FF4A2FA8"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/navSafe"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="📷"
+                    android:textSize="20sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="SafeStep"
+                    android:textColor="#FF6E6790"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/navFoot"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="🗺️"
+                    android:textSize="20sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="FootPilot"
+                    android:textColor="#FF6E6790"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- =========================================================
+         First-open focus screen: everything behind is blurred and
+         only Connect can be pressed.
+         ========================================================= -->
+    <LinearLayout
+        android:id="@+id/focusOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#F5F7FBF1"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingStart="30dp"
+        android:paddingTop="40dp"
+        android:paddingEnd="30dp"
+        android:paddingBottom="30dp">
+
+        <!-- Flexible space above, so the Connect card sits in the middle. -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="👋"
+            android:textSize="46sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center"
+            android:text="Welcome to SafeStep"
+            android:textColor="#FF241C3B"
+            android:textSize="28sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center"
+            android:text="Put the glasses on, then tap the button. It stays quiet until they are connected."
+            android:textColor="#FF55604A"
+            android:textSize="15sp" />
+
+        <!-- The one thing to do, right in the middle of the screen. -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="26dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="18dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="YOUR GLASSES"
+                android:textColor="#FFA8620A"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/focusStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center"
+                android:text="Glasses are off right now"
+                android:textColor="#FF241C3B"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/focusConnectButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:background="@drawable/bg_connect"
+                android:minHeight="88dp"
+                android:text="CONNECT GLASSES"
+                android:textColor="#FFFFFFFF"
+                android:textSize="21sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Flexible space below, a little larger so the card stays central. -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1.15" />
+
+        <TextView
+            android:id="@+id/notNow"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_btn_ghost"
+            android:paddingStart="22dp"
+            android:paddingTop="14dp"
+            android:paddingEnd="22dp"
+            android:paddingBottom="14dp"
+            android:text="Look around first"
+            android:textColor="#FF4A2FA8"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+</FrameLayout>

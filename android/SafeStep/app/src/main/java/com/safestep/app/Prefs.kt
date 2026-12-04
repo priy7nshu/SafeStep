@@ -23,6 +23,12 @@ class Prefs(context: Context) {
         p.edit().putString(key, value).apply()
     }
 
+    fun getFloat(key: String, def: Float): Float = p.getFloat(key, def)
+
+    fun setFloat(key: String, value: Float) {
+        p.edit().putFloat(key, value).apply()
+    }
+
     companion object {
         // Voice
         const val VOICE_MASTER = "voice_master"

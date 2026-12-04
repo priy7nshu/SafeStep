@@ -77,17 +77,15 @@ class SafetyBrain(
     private val out: Output
 ) {
 
+    /**
+     * All output goes to the glasses. The phone itself never vibrates: the
+     * wearer feels the spectacles, and a phone buzzing in a pocket is noise
+     * nobody asked for.
+     */
     interface Output {
         fun buzz(code: String, ttlMs: Int)
         fun say(text: String, urgent: Boolean)
         fun status(text: String)
-        fun phoneVibrate()
-
-        /**
-         * A danger is here right now / has just gone. The phone hums on and
-         * on while this is true, and stops the moment it turns false.
-         */
-        fun phoneDanger(on: Boolean)
     }
 
     /** What kind of thing the warning is about. Each has its own voice switch. */
@@ -123,7 +121,6 @@ class SafetyBrain(
     // as the danger is really there, instead of one short pulse.
     @Volatile private var dangerCode: String? = null
     private var buzzAt = 0L
-    private var phoneDangerOn = false
     @Volatile private var lightState = "none"
     @Volatile private var lightAt = 0L
     private var announcedLight = ""
@@ -152,6 +149,18 @@ class SafetyBrain(
 
     /** The real focal length of the lens, in picture pixels, once known. */
     @Volatile private var hardwareFocalPx = 0f
+
+    /** This phone only: its own learned carrying height and its last lens. */
+    private val device = DeviceProfile(prefs)
+
+    /**
+     * How high this phone's camera is above the road, in metres. Learned from
+     * things whose height is known, and remembered per manufacturer and model,
+     * because a phone in a chest strap does not sit where a phone in a shirt
+     * pocket does.
+     */
+    @Volatile private var cameraHeight = DeviceProfile.DEFAULT_CAMERA_HEIGHT
+    private var heightSavedAt = 0L
 
     // ---- steady distances ----
     private class DistanceTrack(var metres: Float, var at: Long)
@@ -230,6 +239,14 @@ class SafetyBrain(
     fun start() {
         detectorReady = detector.load()
         loadMemory()
+        // What this exact phone has already taught SafeStep about its own
+        // carrying height.
+        cameraHeight = device.cameraHeight
+        Log.i(
+            TAG,
+            "Distance model for ${device.title}: camera at ${cameraHeight} m, " +
+                "focal from the hardware"
+        )
         startSteps()
         if (detectorReady) {
             out.status("Camera: watching the road ahead")
@@ -497,10 +514,9 @@ class SafetyBrain(
     /**
      * Vibrating, vibrating, vibrating — for as long as the danger is there.
      *
-     * Every danger frame re-sends the short pattern, so the motors restart it
-     * and never fall silent while something is still in the way. The moment
-     * the danger stops being seen the pattern is allowed to finish and the
-     * phone stops humming.
+     * Every danger frame re-sends the short pattern, so the glasses motors
+     * restart it and never fall silent while something is still in the way.
+     * The moment the danger stops being seen the pattern is allowed to finish.
      */
     private fun keepBuzzing(now: Long) {
         val active = now < dangerUntil && dangerCode != null
@@ -508,11 +524,6 @@ class SafetyBrain(
         if (active && now - buzzAt >= 700L) {
             buzzAt = now
             out.buzz(dangerCode ?: "D", 1800)
-        }
-
-        if (active != phoneDangerOn) {
-            phoneDangerOn = active
-            out.phoneDanger(active)
         }
     }
 
@@ -943,7 +954,6 @@ class SafetyBrain(
             if (prefs.getBool(Prefs.VOICE_SAFETY, true)) {
                 out.say("Stop. Obstacle still there.", true)
             }
-            out.phoneVibrate()
             setStatus("Camera: danger ahead — do not step forward")
         }
     }
@@ -1202,7 +1212,9 @@ class SafetyBrain(
 
         val frameH = one.height.coerceAtLeast(1)
         val frameW = one.width.coerceAtLeast(1)
-        val boxHeight = (one.bottom - one.top).coerceAtLeast(1).toFloat()
+        val top = one.top.coerceIn(0, frameH - 2)
+        val bottom = one.bottom.coerceIn(top + 1, frameH - 1)
+        val boxHeight = (bottom - top).coerceAtLeast(1).toFloat()
         val tall = (boxHeight / frameH).coerceIn(0.02f, 1f)
 
         // Nothing can measure something that fills the picture any more, so
@@ -1210,29 +1222,50 @@ class SafetyBrain(
         if (tall >= 0.78f) return (FILL_METRES / tall).coerceIn(0.35f, 0.8f)
 
         val focal = focalPx(frameW, frameH)
+        val real = knownHeight(one.label)
+        // The bottom of the box is where the thing meets the ground. Off the
+        // edge of the picture, that reading simply is not there.
+        val baseSeen = bottom < frameH - 3
+        val wholeBoxSeen = top > 1
 
-        // 1. The size method, in real geometry: a person 1.65 m tall, 3 m
-        //    away, takes up focal × 1.65 ÷ 3 pixels. The focal length comes
-        //    from the lens itself, and the tilt of the phone is measured, so
-        //    this is a projection, not a fudge factor.
-        val measured = knownHeight(one.label)?.let { real ->
-            focal * real * cos(pitch) / boxHeight
+        // 1. The size method, solved exactly through this phone's own lens:
+        //    the real focal length, the measured tilt and the box's top and
+        //    bottom give the distance and the carrying height together. No
+        //    assumed distance, no "typical phone", no fudge factor.
+        val geometry = if (real != null && baseSeen && wholeBoxSeen) {
+            boxGeometry(real, top, bottom, frameH, focal)
+        } else {
+            null
+        }
+        val measured: Float? = when {
+            geometry != null -> geometry.first
+            // Only a whole box can be measured by its size. When the top of a
+            // person is cut off by the edge of the picture the box is too
+            // short, which would read as "far", so the floor answers instead.
+            real != null && wholeBoxSeen -> focal * real * cos(pitch) / boxHeight
+            else -> null
         }
 
         // 2. The floor method. It needs no idea what the thing is, which is
-        //    what lets a plain wall be measured at all, but it leans on how
-        //    high the phone is carried, which is only assumed.
-        val baseOutOfFrame = one.bottom >= frameH - 2
+        //    what lets a plain wall be measured at all. It uses the carrying
+        //    height this phone has learned for itself.
         val onGround =
-            if (baseOutOfFrame) null else groundDistance(one.bottom, frameH, frameW)
+            if (baseSeen) groundDistance(bottom, frameH, frameW) else null
+
+        // A person is the steadiest ruler on a pavement, so only people teach
+        // this phone how high it is being carried. One odd box of a lorry
+        // must not move the geometry for everything else.
+        if (one.label.trim().lowercase() == "person") {
+            geometry?.let { learnCameraHeight(it.second) }
+        }
 
         val metres = when {
             measured != null && onGround != null -> {
-                // Two independent readings of one thing. When they agree, use
-                // both; when they disagree, keep the one built on a real
-                // height and a real lens.
+                // Two readings of one thing. When they agree, both count, with
+                // the lens geometry trusted a little more; when they disagree,
+                // keep the one built on a real height and a real lens.
                 if (measured / onGround in 0.75f..1.35f) {
-                    (measured + onGround) / 2f
+                    measured * 0.7f + onGround * 0.3f
                 } else {
                     measured
                 }
@@ -1251,6 +1284,71 @@ class SafetyBrain(
     }
 
     /**
+     * The distance to a thing whose real height is known, solved rather than
+     * estimated.
+     *
+     * For a pinhole camera the bottom of a box sits at
+     * `atan(carryHeight / distance)` below the horizon, and its top at
+     * `atan((carryHeight - realHeight) / distance)`. Measured from the camera
+     * axis (the middle of the picture) and corrected by the phone's own tilt,
+     * those are two equations in two unknowns: the distance and how high the
+     * phone is being carried. Both drop out of one pair of pixels, which is why
+     * this needs no assumed distance at all.
+     *
+     * Returns metres away and the carrying height it implies, or null when the
+     * picture is too small or too odd to trust.
+     */
+    private fun boxGeometry(
+        realHeightM: Float,
+        top: Int,
+        bottom: Int,
+        frameH: Int,
+        focal: Float
+    ): Pair<Float, Float>? {
+        if (pitch >= MAX_PITCH || focal <= 1f) return null
+        val half = frameH / 2f
+        val t = tan(pitch)
+        val u = (bottom - half) / focal
+        val v = (top - half) / focal
+        val denU = 1f - u * t
+        val denV = 1f - v * t
+        if (abs(denU) < 0.05f || abs(denV) < 0.05f) return null
+
+        // Tan of the angle below the horizon, at the bottom and at the top.
+        val atBottom = (u + t) / denU
+        val atTop = (v + t) / denV
+        val spread = atBottom - atTop
+        if (spread <= 0.03f) return null
+
+        val metres = realHeightM / spread
+        if (metres < 0.3f || metres > 30f) return null
+
+        val carried = metres * atBottom
+        if (carried < DeviceProfile.MIN_HEIGHT * 0.5f ||
+            carried > DeviceProfile.MAX_HEIGHT * 1.5f
+        ) return null
+        return metres to carried
+    }
+
+    /**
+     * Teaches this phone how high it is being carried.
+     *
+     * A person is 1.65 m tall, so one full box of a person standing on the road
+     * says where the ground is — and how far the camera is above it. Slow on
+     * purpose: a hundred boxes settle the number, one strange box does not
+     * move it, and the answer is kept for this manufacturer and model only.
+     */
+    private fun learnCameraHeight(estimate: Float) {
+        if (estimate < DeviceProfile.MIN_HEIGHT || estimate > DeviceProfile.MAX_HEIGHT) return
+        val now = SystemClock.elapsedRealtime()
+        cameraHeight = cameraHeight * 0.94f + estimate * 0.06f
+        if (now - heightSavedAt > 8000L) {
+            heightSavedAt = now
+            device.cameraHeight = cameraHeight
+        }
+    }
+
+    /**
      * The camera's focal length in picture pixels.
      *
      * The camera service reads the real lens from the hardware and passes it
@@ -1261,7 +1359,15 @@ class SafetyBrain(
     private fun focalPx(frameW: Int, frameH: Int): Float {
         val measured = hardwareFocalPx
         if (measured > 1f) return measured
+
+        // The camera service could not read the lens this time: use what this
+        // same phone model reported before, scaled to the frame in hand.
+        val remembered = device.focalPx
+        val rememberedSide = device.focalShortSide
         val short = minOf(frameW, frameH).coerceAtLeast(1)
+        if (remembered > 1f && rememberedSide > 1f) {
+            return remembered * short / rememberedSide
+        }
         return 0.5f * short / tan(VERTICAL_HALF_FOV)
     }
 
@@ -1333,7 +1439,7 @@ class SafetyBrain(
         if (below < 8f) return null
         val angle = atan(below / focal)
         if (angle < 0.05f) return null
-        val flat = CAMERA_HEIGHT / tan(angle)
+        val flat = cameraHeight / tan(angle)
         if (flat < 0.25f || flat > 30f) return null
         return flat
     }
@@ -1615,8 +1721,8 @@ class SafetyBrain(
         private const val DICTATE_GAP_MS = 7000L
 
         // ---- the chest pocket ----
-        /** Phone in a chest pocket, about 1.3 m above the road. */
-        private const val CAMERA_HEIGHT = 1.30f
+        // How high the camera is carried is not a constant: it is learned
+        // from people and vehicles and kept per phone in DeviceProfile.
 
         /**
          * Half the vertical field of view of a typical phone camera, in

@@ -516,8 +516,8 @@ class GlassesService : Service(), SafeStepBle.Listener {
         if (lastBatteryWarn <= threshold) return
         lastBatteryWarn = threshold
 
-        // Buzz on the glasses with the low-battery pattern. Only vibrate while
-        // the link is up, so a disconnected phone never hums by itself.
+        // Buzz on the glasses with the low-battery pattern. Only buzz while
+        // the link is up: the phone itself never vibrates.
         if (ble.isReady()) ble.send("K", 3500)
         if (sessionActive && prefs.getBool(Prefs.VOICE_BATTERY, true)) {
             voice.say("Phone battery low, $percent percent. Please charge soon.", true)

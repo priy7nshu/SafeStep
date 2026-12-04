@@ -152,6 +152,9 @@ class CameraSafetyService : LifecycleService() {
     private var sensorHeightMm = 0f
     private var focalSent = false
 
+    /** This exact phone: its own learned geometry and last reported lens. */
+    private val device by lazy { DeviceProfile(prefs) }
+
     private val output = object : SafetyBrain.Output {
         override fun buzz(code: String, ttlMs: Int) {
             // No glasses connected means no buzzing at all. The app stays quiet
@@ -171,35 +174,6 @@ class CameraSafetyService : LifecycleService() {
             statusListener?.invoke(text.removePrefix("Camera: "))
             GlassesService.get()?.safetyStatus(text)
             updateNotification(text)
-        }
-
-        override fun phoneVibrate() {
-            // Only while the glasses are connected, never on a disconnected phone.
-            val glasses = GlassesService.get()
-            if (glasses == null || !glasses.isConnected()) return
-            PhoneAlert.alarm(this@CameraSafetyService)
-        }
-
-        /**
-         * A real danger is in front of the wearer right now.
-         *
-         * When the vest is connected the motors do the buzzing, so the phone
-         * stays still. When the vest is not connected the phone hums by
-         * itself for as long as the danger lasts, so the warning is never
-         * lost — and it stops the moment the danger is gone.
-         */
-        override fun phoneDanger(on: Boolean) {
-            if (!prefs.getBool(Prefs.SAFESTEP_ON, true)) {
-                PhoneAlert.stop(this@CameraSafetyService)
-                return
-            }
-            val glasses = GlassesService.get()
-            if (glasses != null && glasses.isConnected()) {
-                PhoneAlert.stop(this@CameraSafetyService)
-                return
-            }
-            if (on) PhoneAlert.hold(this@CameraSafetyService)
-            else PhoneAlert.stop(this@CameraSafetyService)
         }
     }
 
@@ -259,8 +233,6 @@ class CameraSafetyService : LifecycleService() {
 
     override fun onDestroy() {
         inst = null
-        // Never leave the phone humming after the camera stops.
-        PhoneAlert.stop(this)
         runCatching { provider?.unbindAll() }
         provider = null
         runCatching { brain.stop() }
@@ -520,7 +492,17 @@ class CameraSafetyService : LifecycleService() {
                 lensFocalMm = focal
                 sensorWidthMm = size.width
                 sensorHeightMm = size.height
+                Log.i(
+                    TAG,
+                    "Device: ${device.title} (${Build.MANUFACTURER} ${Build.MODEL}), " +
+                        "camera ${info.cameraId}"
+                )
                 Log.i(TAG, "Lens: ${focal}mm on ${size.width} x ${size.height}mm")
+            } else {
+                Log.i(
+                    TAG,
+                    "Device: ${device.title} — the hardware did not report its lens"
+                )
             }
         } catch (e: Exception) {
             Log.w(TAG, "The lens size was not readable", e)
@@ -535,22 +517,44 @@ class CameraSafetyService : LifecycleService() {
      * the same shape, the two readings agree exactly.
      */
     private fun passLens(width: Int, height: Int) {
-        if (focalSent || lensFocalMm <= 0f) return
+        if (focalSent) return
         if (width <= 0 || height <= 0) return
-        val frameAspect = width.toFloat() / height
-        val sensorAspect = sensorWidthMm / sensorHeightMm
-        val byWidth = lensFocalMm * width / sensorWidthMm
-        val byHeight = lensFocalMm * height / sensorHeightMm
-        // A cropped frame makes the two disagree; take the shorter reading, so
-        // a warning comes a step early rather than a step late.
-        val focal = if (abs(frameAspect - sensorAspect) < 0.05f) {
-            (byWidth + byHeight) / 2f
-        } else {
-            minOf(byWidth, byHeight)
+
+        val shortSide = minOf(width, height).toFloat()
+        val reported = if (lensFocalMm > 0f && sensorWidthMm > 0f && sensorHeightMm > 0f) {
+            val frameAspect = width.toFloat() / height
+            val sensorAspect = sensorWidthMm / sensorHeightMm
+            // The picture is cut from the middle of the sensor. Whichever side
+            // has the sensor's own shape is the side that spans the whole
+            // sensor, and only that side gives the true focal length in
+            // pixels:
+            //   wider than the sensor  -> the height was cropped;
+            //   taller than the sensor -> the width was cropped.
+            if (frameAspect >= sensorAspect) {
+                lensFocalMm * width / sensorWidthMm
+            } else {
+                lensFocalMm * height / sensorHeightMm
+            }
+        } else 0f
+
+        // The hardware said nothing this run: use what this same model gave
+        // before, scaled to the frame the brain is actually looking at.
+        val remembered = device.focalPx
+        val rememberedSide = device.focalShortSide
+        val focal = when {
+            reported > 1f -> reported
+            remembered > 1f && rememberedSide > 1f -> remembered * shortSide / rememberedSide
+            else -> 0f
         }
+        if (focal <= 1f) return
+
         brain.setFocalPx(focal)
         focalSent = true
-        Log.i(TAG, "Focal length in the picture: ${focal}px")
+        if (reported > 1f) {
+            device.focalPx = reported
+            device.focalShortSide = shortSide
+        }
+        Log.i(TAG, "Focal length in the picture: ${focal}px on ${device.title}")
     }
 
     /** Called by the screen while its camera page is really on screen. */

@@ -15,6 +15,10 @@ keystore.properties
 *.apk
 *.aab
 
+# The installable app people can put on a phone without building anything.
+# Everything else built by Gradle stays out of the repository.
+!dist/*.apk
+
 # OS / editor noise
 .DS_Store
 Thumbs.db

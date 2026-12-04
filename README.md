@@ -160,8 +160,14 @@ publicly. That is why:
   the person using it and stored only on that phone.
 - **There is no personal information.** No names, emails, phone numbers, home
   addresses or screenshots of anybody's phone.
-- **No built APK is committed**, only source. Builds belong to whoever builds
-  them.
+- **One ready-to-install APK is included**: [`dist/SafeStep-debug.apk`](dist/SafeStep-debug.apk).
+  It is a *debug*-signed build, which is what lets someone put the app on a
+  phone with no Android Studio, no Gradle and no signing key: copy it to the
+  phone and tap it (allow "install unknown apps" for the file manager first).
+  Debug builds cannot be updated over Play Store builds later, so a real
+  release still needs your own key — that key is not, and must not be, here.
+  Everything Gradle builds (`android/SafeStep/**/build/`) stays out of the
+  repository.
 - **The app has no accounts and no server of its own.** It stores settings on the
   phone. Camera frames are processed on the phone; the optional cloud check sends
   a single downscaled JPEG to Google only when the user has turned it on with

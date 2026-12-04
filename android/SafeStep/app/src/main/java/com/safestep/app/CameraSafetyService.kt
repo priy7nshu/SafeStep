@@ -90,6 +90,12 @@ class CameraSafetyService : LifecycleService() {
     /** The screen listens here for "Camera: …" messages, even with no glasses. */
     var statusListener: ((String) -> Unit)? = null
 
+    /**
+     * Where a spoken description of what the camera sees goes. The screen
+     * answers when it is open; otherwise the always-on service speaks.
+     */
+    var dictateListener: ((String) -> Unit)? = null
+
     /** True once the camera is really bound and sending pictures. */
     fun isReady(): Boolean = started.get()
 
@@ -199,6 +205,10 @@ class CameraSafetyService : LifecycleService() {
             brain = SafetyBrain(this, prefs, output)
             brain.watcher = { labels -> seenListener?.invoke(labels) }
             brain.marker = { marks -> marksListener?.invoke(marks) }
+            brain.dictateListener = { text ->
+                val screen = dictateListener
+                if (screen != null) screen(text) else GlassesService.get()?.speakNow(text)
+            }
             brain.start()
         } catch (e: Throwable) {
             Log.w(TAG, "The safety brain could not start", e)

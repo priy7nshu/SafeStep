@@ -285,6 +285,20 @@
                         </LinearLayout>
                     </LinearLayout>
 
+                    <!-- The camera itself, on or off in one tap: no page, no switch hunt. -->
+                    <Button
+                        android:id="@+id/cameraToggleButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/bg_btn_soft"
+                        android:minHeight="66dp"
+                        android:text="📷  CAMERA IS ON — TAP TO TURN OFF"
+                        android:textAllCaps="false"
+                        android:textColor="#FF241C3B"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
                     <!-- Talk to it. The one control that needs no looking. -->
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -644,6 +658,17 @@
                             android:layout_height="wrap_content"
                             android:minHeight="64dp"
                             android:text="Watch the road"
+                            android:textColor="#FF241C3B"
+                            android:textSize="16sp"
+                            android:thumbTint="#FF6C4BE0"
+                            android:trackTint="#666C4BE0" />
+
+                        <Switch
+                            android:id="@+id/swDictate"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="64dp"
+                            android:text="Say what the camera sees (with direction)"
                             android:textColor="#FF241C3B"
                             android:textSize="16sp"
                             android:thumbTint="#FF6C4BE0"

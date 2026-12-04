@@ -176,12 +176,19 @@ class SafetyBrain(
     /** The screen listens here to draw the green boxes with name and distance. */
     var marker: ((List<SeenMark>) -> Unit)? = null
 
+    /** Where a spoken description of the important things goes. */
+    var dictateListener: ((String) -> Unit)? = null
+
     private var lastSeenAt = 0L
     private var lastNamesAt = 0L
     private var lastNameShown: List<String> = emptyList()
 
     private var lastMarkAt = 0L
     private var lastMarksAt = 0L
+
+    // ---- saying what the camera sees ----
+    private var lastDictateAt = 0L
+    private val dictatedAt = HashMap<String, Long>()
     @Volatile
     private var lastMarks: List<SeenMark> = emptyList()
 
@@ -254,6 +261,7 @@ class SafetyBrain(
         cautionFor(hazards, now)
         reportSeen(hazards, now)
         reportMarks(hazards, now)
+        dictate(hazards, now)
         keepBuzzing(now)
 
         if (prefs.getBool(Prefs.CLOUD_ON, true)) maybeAskGoogle(bitmap, now)
@@ -985,16 +993,95 @@ class SafetyBrain(
             }
         }
         val parts = marks.take(4).map { mark ->
-            val metres = mark.distanceM
-            when {
-                metres < 0.9f -> "${mark.label}, very close"
-                metres < 2f -> "${mark.label}, about one metre"
-                else -> "${mark.label}, about ${metres.roundToInt()} metres"
-            }
+            val where = directionOf(mark.left, mark.right, mark.imageWidth)
+            "${mark.label} ${directionWords(where)}, ${distanceWords(mark.distanceM)}"
         }
-        val where = if (marks.size == 1) "is" else "are"
-        return "In front of you: ${parts.joinToString(", ")}. " +
-            "${marks.size} thing${if (marks.size == 1) "" else "s"} $where close."
+        return "In front of you: ${parts.joinToString(". ")}."
+    }
+
+    /**
+     * Says the important things out loud, with which way they are.
+     *
+     * Only vehicles, people and animals are named: a chair or a doorway in the
+     * ear while walking is noise, not help. Each thing is named at most once
+     * every few seconds, so a parked car beside the path is not repeated at
+     * every step, and a real stop warning always speaks first.
+     */
+    private fun dictate(seen: List<ObstacleDetector.Seen>, now: Long) {
+        if (!prefs.getBool(Prefs.DICTATE, false)) return
+        // A danger warning is already the most useful thing to hear.
+        if (now < dangerUntil) return
+        if (now - lastDictateAt < 3500L) return
+
+        val frameH = seen.firstOrNull()?.height ?: return
+        if (frameH <= 0) return
+
+        val said = ArrayList<String>()
+        for (one in seen.sortedBy { distanceOf(it) }) {
+            val label = one.label.trim().lowercase()
+            if (one.width <= 0 || one.height <= 0) continue
+            if (!isImportant(label)) continue
+            if (one.score < MIN_WARN_SCORE) continue
+
+            val tall = (one.bottom - one.top).toFloat() / frameH
+            if (tall < 0.10f) continue
+
+            val metres = distanceOf(one)
+            if (metres > DICTATE_FAR) continue
+
+            val where = directionOf(one.left, one.right, one.width)
+            val key = "$label|$where"
+            val heard = dictatedAt[key] ?: 0L
+            if (now - heard < DICTATE_GAP_MS) continue
+            dictatedAt[key] = now
+
+            said.add("${spokenName(label)} ${directionWords(where)}, ${distanceWords(metres)}")
+            if (said.size >= 2) break
+        }
+        if (said.isEmpty()) return
+
+        lastDictateAt = now
+        val line = said.joinToString(". ") + "."
+        dictateListener?.invoke(line)
+        setStatus("Camera: $line")
+    }
+
+    /** The three kinds a blind walker needs named: traffic, people, animals. */
+    private fun isImportant(raw: String): Boolean {
+        val label = raw.trim().lowercase()
+        return label == "person" || label in VEHICLES || label in ANIMALS
+    }
+
+    /** Which third of the picture something is in: left, straight ahead, right. */
+    private fun directionOf(left: Int, right: Int, width: Int): String {
+        val centre = (left + right) / 2f / width.coerceAtLeast(1)
+        return when {
+            centre < 0.40f -> "left"
+            centre > 0.60f -> "right"
+            else -> "ahead"
+        }
+    }
+
+    private fun directionWords(where: String): String = when (where) {
+        "left" -> "on your left"
+        "right" -> "on your right"
+        else -> "straight ahead"
+    }
+
+    private fun distanceWords(metres: Float): String = when {
+        metres < 0.9f -> "very close"
+        metres < 1.8f -> "about one metre"
+        else -> "about ${metres.roundToInt()} metres"
+    }
+
+    /** "car" is said as "Car", "dining table" as "Table". */
+    private fun spokenName(raw: String): String {
+        val label = raw.trim().lowercase()
+        return if (label in VEHICLES) {
+            label.replaceFirstChar { it.uppercase() }
+        } else {
+            displayName(label)
+        }
     }
 
     /** True at most once per [gapMs] for the same [key]. */
@@ -1372,6 +1459,13 @@ class SafetyBrain(
 
         /** A car brushing past on one side, rather than ahead. */
         private const val SIDE_ALERT = 0.8f
+
+        // ---- saying what the camera sees ----
+        /** Nothing further than this is worth naming out loud. */
+        private const val DICTATE_FAR = 12f
+
+        /** The same thing in the same place is not repeated sooner than this. */
+        private const val DICTATE_GAP_MS = 7000L
 
         // ---- the chest pocket ----
         /** Phone in a chest pocket, about 1.3 m above the road. */

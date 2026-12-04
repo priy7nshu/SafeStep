@@ -231,6 +231,7 @@ class MainActivity : Activity() {
         val cam = CameraSafetyService.get()
         cam?.seenListener = null
         cam?.marksListener = null
+        cam?.dictateListener = null
         if (::cameraOverlay.isInitialized) cameraOverlay.clear()
         if (previewAttached) {
             cam?.detachPreview()
@@ -587,6 +588,7 @@ class MainActivity : Activity() {
         setSwitch(R.id.swSafetyVib, prefs.getBool(Prefs.VIB_SAFETY, true))
         setSwitch(R.id.swVoiceBattery, prefs.getBool(Prefs.VOICE_BATTERY, true))
         setSwitch(R.id.swCameraOn, prefs.getBool(Prefs.CAMERA_ON, true))
+        setSwitch(R.id.swDictate, prefs.getBool(Prefs.DICTATE, false))
         setSwitch(R.id.swCloudEye, prefs.getBool(Prefs.CLOUD_ON, true))
         setSwitch(R.id.swSafeStepOn, prefs.getBool(Prefs.SAFESTEP_ON, true))
         setSwitch(R.id.swSmartLearn, prefs.getBool(Prefs.SMART_LEARN, true))
@@ -598,6 +600,7 @@ class MainActivity : Activity() {
         setSwitch(R.id.swVoiceCommands, prefs.getBool(Prefs.VOICE_COMMANDS, true))
         setSwitch(R.id.swTorch, prefs.getBool(Prefs.TORCH, false))
         loadingSwitches = false
+        updateCameraButton(prefs.getBool(Prefs.CAMERA_ON, true))
     }
 
     private fun setSwitch(id: Int, checked: Boolean) {
@@ -611,6 +614,7 @@ class MainActivity : Activity() {
 
         findViewById<View>(R.id.homeOpenCamera).setOnClickListener { showPage(1) }
         findViewById<View>(R.id.homeOpenMap).setOnClickListener { showPage(2) }
+        findViewById<Button>(R.id.cameraToggleButton).setOnClickListener { toggleCamera() }
 
         findViewById<Button>(R.id.whereAmIButton).setOnClickListener { svc()?.whereAmI() }
         findViewById<Button>(R.id.destButton).setOnClickListener { askDestination() }
@@ -667,6 +671,7 @@ class MainActivity : Activity() {
         bindSwitch(R.id.swNavVib, Prefs.VIB_NAV)
         bindSwitch(R.id.swNavDistance, Prefs.VOICE_DISTANCE)
         bindSwitch(R.id.swVoiceBattery, Prefs.VOICE_BATTERY)
+        bindSwitch(R.id.swDictate, Prefs.DICTATE)
         bindSwitch(R.id.swCloudEye, Prefs.CLOUD_ON)
         bindSwitch(R.id.swSmartLearn, Prefs.SMART_LEARN)
         bindSwitch(R.id.swTriggerVolume, Prefs.TRIGGER_VOLUME)
@@ -1019,6 +1024,8 @@ class MainActivity : Activity() {
         setSwitch(R.id.swCameraOn, on)
         loadingSwitches = false
 
+        updateCameraButton(on)
+
         if (on) {
             cameraTries = 0
             attachCamera()
@@ -1034,6 +1041,32 @@ class MainActivity : Activity() {
         cameraStatus.text = "Camera is off."
         cameraOverlay.clear()
         seenChips.visibility = View.GONE
+    }
+
+    /**
+     * The camera on or off from the home page, in one tap.
+     *
+     * The switch is a page away and the wearer should not have to find it:
+     * the same one tap turns the eye on (asking for permission the first time)
+     * or really stops the service.
+     */
+    private fun toggleCamera() {
+        val on = prefs.getBool(Prefs.CAMERA_ON, true)
+        if (!on && checkSelfPermission(Manifest.permission.CAMERA) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
+            return
+        }
+        applyCameraSwitch(!on)
+        speak(if (on) "Camera off." else "Camera on.")
+    }
+
+    /** The button always says what the camera is doing right now. */
+    private fun updateCameraButton(on: Boolean) {
+        findViewById<Button>(R.id.cameraToggleButton).text =
+            if (on) "📷  CAMERA IS ON — TAP TO TURN OFF"
+            else "📷  CAMERA IS OFF — TAP TO TURN ON"
     }
 
     /** The phone light, from the switch and from the voice command alike. */
@@ -1102,6 +1135,10 @@ class MainActivity : Activity() {
         }
         cam.marksListener = { marks ->
             runOnUiThread { cameraOverlay.update(marks) }
+        }
+        // What the camera sees, said with direction and distance.
+        cam.dictateListener = { text ->
+            runOnUiThread { speak(text) }
         }
         // The picture box must be on screen before the camera is given to it.
         cameraPreview.visibility = View.VISIBLE

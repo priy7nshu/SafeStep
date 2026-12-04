@@ -71,6 +71,9 @@ class Prefs(context: Context) {
 
         // Camera safety
         const val CAMERA_ON = "camera_on"
+
+        // Say the important things the camera sees out loud, with direction
+        const val DICTATE = "dictate_seen"
         const val CLOUD_ON = "cloud_on"
         const val GEMINI_KEY = "gemini_key"
         const val GEMINI_MODEL = "gemini_model"

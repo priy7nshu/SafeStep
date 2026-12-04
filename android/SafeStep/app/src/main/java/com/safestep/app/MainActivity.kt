@@ -72,6 +72,15 @@ class MainActivity : Activity() {
     private lateinit var voiceStatus: TextView
     private lateinit var listenToggleButton: Button
 
+    // The always-there dock, so the six things that matter are one thumb away
+    // on every page.
+    private lateinit var dockListen: Button
+    private lateinit var dockCamera: Button
+    private lateinit var dockQuiet: Button
+    private lateinit var dockAhead: Button
+    private lateinit var dockWhere: Button
+    private lateinit var dockGo: Button
+
     private lateinit var navHome: View
     private lateinit var navSafe: View
     private lateinit var navFoot: View
@@ -99,6 +108,15 @@ class MainActivity : Activity() {
 
     /** The ears: spoken commands, while this screen is open. */
     private var voiceCommands: VoiceCommands? = null
+
+    /**
+     * True once the wearer has asked for the microphone in this launch — with
+     * the dock button, the big mic button, or the shake/volume shortcut.
+     *
+     * Opening the app never opens the microphone by itself: nothing in the room
+     * is heard until it was asked for.
+     */
+    private var micOpened = false
 
     /** Used only when the glasses service (which owns the usual voice) is off. */
     private var fallbackVoice: Voice? = null
@@ -129,6 +147,13 @@ class MainActivity : Activity() {
         shortcutStatus = findViewById(R.id.shortcutStatus)
         voiceStatus = findViewById(R.id.voiceStatus)
         listenToggleButton = findViewById(R.id.listenToggleButton)
+
+        dockListen = findViewById(R.id.dockListen)
+        dockCamera = findViewById(R.id.dockCamera)
+        dockQuiet = findViewById(R.id.dockQuiet)
+        dockAhead = findViewById(R.id.dockAhead)
+        dockWhere = findViewById(R.id.dockWhere)
+        dockGo = findViewById(R.id.dockGo)
 
         // The plain surface view is what leaves a black rectangle behind a
         // scrolling page on many phones; the texture version always paints.
@@ -175,6 +200,8 @@ class MainActivity : Activity() {
         loadSwitches()
         wireNavigation()
         wireButtons()
+        wireDock()
+        updateDock()
         setUpMap()
 
         showPage(0)
@@ -212,10 +239,18 @@ class MainActivity : Activity() {
         attachService()
         ensurePermissions()
         val listening = prefs.getBool(Prefs.VOICE_COMMANDS, true)
-        if (listening) voiceCommands?.start() else voiceCommands?.stop()
+        // Opening the app does not open the microphone. It waits until the
+        // wearer asks for it, so a pocket conversation or a bus ride is never
+        // heard by mistake.
+        if (listening && micOpened) voiceCommands?.start() else voiceCommands?.stop()
         updateListenButton()
-        if (prefs.getBool(Prefs.LISTEN_PAUSED, false)) {
-            voiceStatus.text = "Paused. Say Start to wake me."
+        updateDock()
+        voiceStatus.text = when {
+            !listening -> "Say-commands are off. Turn them on below."
+            prefs.getBool(Prefs.LISTEN_PAUSED, false) ->
+                "Paused. Tap 🎤 Start to wake me."
+            !micOpened -> "Microphone is off. Tap 🎤 Start to talk."
+            else -> voiceStatus.text
         }
         if (GlassesService.canRun(this)) GlassesService.start(this)
         attachCamera()
@@ -428,6 +463,9 @@ class MainActivity : Activity() {
             showPage(2)
             service.whereAmI()
             if (!service.isConnected()) service.connect()
+            // Both volume keys mean "talk to me": the ears may open now.
+            micOpened = true
+            updateDock()
             voiceCommands?.listenNow()
             return
         }
@@ -734,8 +772,10 @@ class MainActivity : Activity() {
                 requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
             } else {
                 // Tapping the microphone is also the way out of "stop".
+                micOpened = true
                 prefs.setBool(Prefs.LISTEN_PAUSED, false)
                 updateListenButton()
+                updateDock()
                 voiceCommands?.listenNow()
                 speak("Listening. Say, where am I.")
             }
@@ -822,6 +862,7 @@ class MainActivity : Activity() {
         loadingSwitches = false
         findViewById<TextView>(R.id.masterStateText).text =
             if (on) "On — watching and buzzing" else "Off — nothing will buzz"
+        updateDock()
 
         if (on) {
             statusText.text = "SafeStep is on."
@@ -883,6 +924,10 @@ class MainActivity : Activity() {
     private fun greetFromShortcut() {
         hideFocusOverlay()
         if (!prefs.getBool(Prefs.VOICE_COMMANDS, true)) return
+        // The wearer shook the phone or pressed both volume keys: that is an
+        // explicit "talk to me", so the ears may open now.
+        micOpened = true
+        updateDock()
         voiceCommands?.listenNow()
         speak(
             "SafeStep is open. Say, where am I. Or say, what is in front of me. " +
@@ -928,26 +973,113 @@ class MainActivity : Activity() {
         prefs.setBool(Prefs.LISTEN_PAUSED, true)
         svc()?.stopSpeaking()
         fallbackVoice?.stop()
-        voiceStatus.text = "Paused. Say Start to wake me."
+        voiceStatus.text = "Paused. Tap 🎤 Start to wake me."
         updateListenButton()
+        updateDock()
     }
 
     private fun resumeListening(announce: Boolean = true) {
+        micOpened = true
         prefs.setBool(Prefs.LISTEN_PAUSED, false)
         if (prefs.getBool(Prefs.VOICE_COMMANDS, true)) voiceCommands?.listenNow()
         voiceStatus.text = "Listening"
         updateListenButton()
+        updateDock()
         if (announce) speak("Listening.")
     }
+
+    private fun isMicOn(): Boolean = micOpened &&
+        !prefs.getBool(Prefs.LISTEN_PAUSED, false) &&
+        prefs.getBool(Prefs.VOICE_COMMANDS, true)
 
     /** The button always says what the ears are doing right now. */
     private fun updateListenButton() {
         if (!::listenToggleButton.isInitialized) return
-        listenToggleButton.text = if (prefs.getBool(Prefs.LISTEN_PAUSED, false)) {
-            "▶  START LISTENING"
-        } else {
-            "⏸  STOP LISTENING"
+        listenToggleButton.text = when {
+            prefs.getBool(Prefs.LISTEN_PAUSED, false) -> "▶  START LISTENING"
+            !micOpened -> "🎤  START LISTENING"
+            else -> "⏸  STOP LISTENING"
         }
+    }
+
+    // ---------------------------------------------------------
+    //  The quick dock: one thumb, every page
+    // ---------------------------------------------------------
+    /**
+     * Six buttons that never move and never need scrolling: the microphone,
+     * the camera, silence, what is ahead, where I am, and where to go.
+     * Each one does its thing in a single tap and says so out loud.
+     */
+    private fun wireDock() {
+        // Start or stop the ears. This is also the way back from "stop".
+        dockListen.setOnClickListener {
+            if (isMicOn()) {
+                pauseListening()
+            } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
+            } else {
+                resumeListening()
+            }
+        }
+
+        // The eye, on or off, without hunting for a switch.
+        dockCamera.setOnClickListener { toggleCamera() }
+
+        // Silence, at once: the sentence stops and the room stops being heard.
+        dockQuiet.setOnClickListener {
+            pauseListening()
+            Toast.makeText(this, "Quiet", Toast.LENGTH_SHORT).show()
+        }
+
+        // A tap is the wearer asking, so it answers even when it is quiet.
+        dockAhead.setOnClickListener { speakLoud(describeAhead()) }
+
+        dockWhere.setOnClickListener {
+            showPage(2)
+            val service = svc()
+            if (service != null) {
+                service.whereAmI()
+            } else {
+                ensurePermissions()
+                speakLoud("SafeStep is still starting. Tap again in a moment.")
+            }
+        }
+
+        // Where to? The map first, and the ears listening for the place name.
+        dockGo.setOnClickListener {
+            showPage(2)
+            if (!isMicOn() && prefs.getBool(Prefs.VOICE_COMMANDS, true)) {
+                resumeListening(announce = false)
+            }
+            speakLoud("Map open. Say, navigate to, and the place. Or tap the map.")
+        }
+    }
+
+    /** Answers a deliberate tap, even while the app has been told to be quiet. */
+    private fun speakLoud(text: String) {
+        if (text.isBlank()) return
+        val service = svc()
+        if (service != null) service.speakNow(text) else localVoice().say(text)
+    }
+
+    /** The dock always shows the state it is in, in big words. */
+    private fun updateDock() {
+        if (!::dockListen.isInitialized) return
+        val ears = isMicOn()
+        dockListen.text = if (ears) "🎤\nStop" else "🎤\nStart"
+        dockListen.contentDescription =
+            if (ears) "Microphone is on. Tap to stop listening."
+            else "Microphone is off. Tap to start listening."
+
+        val cameraOn = prefs.getBool(Prefs.CAMERA_ON, true) &&
+            prefs.getBool(Prefs.SAFESTEP_ON, true)
+        dockCamera.text = if (cameraOn) "📷\nCamera on" else "📷\nCamera off"
+        dockCamera.contentDescription =
+            if (cameraOn) "Camera is on. Tap to turn it off."
+            else "Camera is off. Tap to turn it on."
+
     }
 
     /**
@@ -1146,6 +1278,8 @@ class MainActivity : Activity() {
         loadingSwitches = false
 
         updateCameraButton(on)
+
+        updateDock()
 
         if (on) {
             cameraTries = 0

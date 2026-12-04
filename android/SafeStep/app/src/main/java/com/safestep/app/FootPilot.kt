@@ -11,7 +11,10 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
  * FootPilot — walking navigation.
@@ -56,6 +59,17 @@ class FootPilot(
         val distanceM: Int
     )
 
+    private companion object {
+        /** Ring one: the wearer's own locality. */
+        const val LOCAL_KM = 30.0
+
+        /** Ring two: the same or a neighbouring state. */
+        const val STATE_KM = 300.0
+
+        /** Farther than this is said out loud and never started on its own. */
+        const val FAR_KM = 40.0
+    }
+
     private val main = Handler(Looper.getMainLooper())
     private val lm: LocationManager? =
         context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
@@ -95,7 +109,8 @@ class FootPilot(
         name: String,
         lat: Double,
         lng: Double,
-        startAfter: Boolean = false
+        startAfter: Boolean = false,
+        announce: Boolean = true
     ) {
         destination = name.trim().ifBlank { "your destination" }
         destLat = lat
@@ -104,7 +119,7 @@ class FootPilot(
         prefs.setString(Prefs.DEST_LAT, lat.toString())
         prefs.setString(Prefs.DEST_LNG, lng.toString())
         cb.navStatus("Destination: $destination")
-        if (!startAfter) {
+        if (announce && !startAfter) {
             cb.navSay(
                 "Destination set to $destination. Tap start walking, or say, start walking."
             )
@@ -115,42 +130,136 @@ class FootPilot(
     fun searchDestination(query: String, startAfter: Boolean = false) {
         val text = query.trim()
         if (text.isBlank()) return
-        cb.navStatus("Looking for $text…")
+        cb.navStatus("Looking for $text near you…")
         Thread {
             val found = geocode(text)
             main.post {
                 if (found == null) {
                     cb.navStatus("I could not find $text. Try the map instead.")
-                    cb.navSay("I could not find $text. Tap the map to choose the place.")
+                    cb.navSay(
+                        "I could not find $text anywhere near you. " +
+                            "Tap the map to choose the place."
+                    )
                 } else {
-                    setDestination(found.first, found.second, found.third, startAfter)
-                    if (startAfter) start()
+                    val far = found.km >= FAR_KM
+                    setDestination(
+                        found.name, found.lat, found.lng,
+                        startAfter && !far, announce = !far
+                    )
+                    if (far) {
+                        // Never walk to another town by accident: say how far it
+                        // is, and wait for a clear "start walking".
+                        cb.navStatus("${found.name} — ${distanceWords(found.km)} away")
+                        cb.navSay(
+                            "The nearest $text I found is ${found.name}, " +
+                                "${distanceWords(found.km)} away. " +
+                                "Say, start walking, if that is the place."
+                        )
+                    } else if (startAfter) {
+                        start()
+                    }
                 }
             }
         }.start()
     }
 
-    private fun geocode(text: String): Triple<String, Double, Double>? {
+    /** A place the search found, with how far it is from the wearer. */
+    private data class Found(
+        val name: String,
+        val lat: Double,
+        val lng: Double,
+        val km: Double
+    )
+
+    /**
+     * The same name exists in many places — every town has a bus stand, and
+     * some names repeat in other states. The wearer always means the one close
+     * by, so the search looks in rings around them and only widens when
+     * nothing at all is found:
+     *
+     *   1. the same locality — about 30 km around the wearer;
+     *   2. own or neighbouring state — about 300 km;
+     *   3. anywhere — and even then the nearest match wins, never the first.
+     */
+    private fun geocode(text: String): Found? {
+        val here = lastFix ?: currentLocation()
+        val lat0 = here?.latitude
+        val lng0 = here?.longitude
+        if (lat0 != null && lng0 != null) {
+            foundNear(text, lat0, lng0, LOCAL_KM)?.let { return it }
+            Thread.sleep(1100L)   // the free search service allows one call a second
+            foundNear(text, lat0, lng0, STATE_KM)?.let { return it }
+            Thread.sleep(1100L)
+        }
+        return foundNear(text, lat0, lng0, 0.0)
+    }
+
+    /**
+     * One search, nearest match first. [radiusKm] of 0 asks anywhere; otherwise
+     * only places inside that many kilometres of the wearer are looked at.
+     */
+    private fun foundNear(
+        text: String,
+        lat0: Double?,
+        lng0: Double?,
+        radiusKm: Double
+    ): Found? {
         return try {
-            val url = URL(
-                "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1" +
-                    "&accept-language=en&q=" + URLEncoder.encode(text, "UTF-8")
+            val url = StringBuilder(
+                "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=15" +
+                    "&addressdetails=1&accept-language=en&q=" +
+                    URLEncoder.encode(text, "UTF-8")
             )
-            val conn = url.openConnection() as HttpURLConnection
+            if (lat0 != null && lng0 != null && radiusKm > 0) {
+                val dLat = radiusKm / 111.0
+                val dLng = dLat / max(0.25, cos(Math.toRadians(lat0)))
+                url.append("&viewbox=")
+                    .append(lng0 - dLng).append(',').append(lat0 + dLat).append(',')
+                    .append(lng0 + dLng).append(',').append(lat0 - dLat)
+                    .append("&bounded=1")
+            }
+            val conn = URL(url.toString()).openConnection() as HttpURLConnection
             conn.connectTimeout = 12000
             conn.readTimeout = 15000
-            conn.setRequestProperty("User-Agent", "SafeStep/0.4 (Android walking aid)")
+            conn.setRequestProperty("User-Agent", "SafeStep/1.5 (Android walking aid)")
             val body = conn.inputStream.bufferedReader().use { it.readText() }
             conn.disconnect()
             val list = org.json.JSONArray(body)
-            if (list.length() == 0) return null
-            val one = list.getJSONObject(0)
-            val name = one.optString("display_name")
-                .split(",").take(3).joinToString(", ").trim()
-            Triple(name, one.getString("lat").toDouble(), one.getString("lon").toDouble())
+            var best: Found? = null
+            for (i in 0 until list.length()) {
+                val one = list.getJSONObject(i)
+                val lat = one.optString("lat").toDoubleOrNull() ?: continue
+                val lng = one.optString("lon").toDoubleOrNull() ?: continue
+                val km = if (lat0 != null && lng0 != null) {
+                    metresBetween(lat0, lng0, lat, lng) / 1000.0
+                } else 0.0
+                if (best == null || km < best.km) best = Found(nameOf(one), lat, lng, km)
+            }
+            best
         } catch (e: Exception) {
             null
         }
+    }
+
+    private fun nameOf(one: JSONObject): String {
+        val full = one.optString("display_name")
+        val short = full.split(",").take(3).joinToString(", ").trim()
+        return short.ifBlank { one.optString("name", "your destination") }
+    }
+
+    private fun metresBetween(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLng = Math.toRadians(lng2 - lng1)
+        val a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) *
+            Math.sin(dLng / 2) * Math.sin(dLng / 2)
+        return 6371000.0 * 2 * Math.atan2(sqrt(a), sqrt(1 - a))
+    }
+
+    private fun distanceWords(km: Double): String = when {
+        km < 1.0 -> "less than a kilometre"
+        km < 10.0 -> "about ${String.format("%.1f", km)} kilometres"
+        else -> "about ${km.roundToInt()} kilometres"
     }
 
     // ---------------------------------------------------------

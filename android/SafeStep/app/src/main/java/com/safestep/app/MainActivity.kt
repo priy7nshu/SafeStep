@@ -269,6 +269,13 @@ class MainActivity : Activity() {
         styleTab(navSafe, index == 1)
         styleTab(navFoot, index == 2)
 
+        if (index == 1) {
+            // A picture cannot be given to a page that is hidden, so the
+            // surface is handed over now that the card is really on screen.
+            previewAttached = false
+            main.postDelayed({ attachCamera() }, 60L)
+        }
+
         if (index == 2 && mapLoaded) {
             mapView.onResume()
             // The map was born inside a hidden page, where it measures zero
@@ -1142,7 +1149,18 @@ class MainActivity : Activity() {
         }
         // The picture box must be on screen before the camera is given to it.
         cameraPreview.visibility = View.VISIBLE
-        cameraPlaceholder.visibility = View.GONE
+
+        // A hidden page cannot lay its picture out, so handing the camera a
+        // surface now is what leaves the first frame black. The surface is
+        // provided the moment the camera page is really shown.
+        if (pageSafe.visibility != View.VISIBLE) {
+            cameraStatus.text = "Camera: watching. Open the camera view to see it."
+            return
+        }
+
+        // Words, not an unexplained black rectangle, until real frames come.
+        cameraPlaceholder.visibility = View.VISIBLE
+        cameraPlaceholder.text = "📷\n\nCamera is warming up…"
 
         // Attach the picture once per service. If the service was restarted,
         // its old surface is gone, so this puts the picture back.
@@ -1186,6 +1204,8 @@ class MainActivity : Activity() {
 
         if (cameraPreview.previewStreamState.value == PreviewView.StreamState.STREAMING) {
             previewPolling = false
+            // Real frames are here: take the warm-up words away.
+            cameraPlaceholder.visibility = View.GONE
             val cam = CameraSafetyService.get()
             cameraStatus.text = if (cam == null || cam.eyeReady()) {
                 "Camera: watching the road"

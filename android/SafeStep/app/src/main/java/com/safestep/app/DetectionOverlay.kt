@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.util.AttributeSet
 import android.view.View
+import java.util.Locale
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -133,9 +134,15 @@ class DetectionOverlay @JvmOverloads constructor(
 
             // Name and rough distance, in a dark label above the box.
             val metres = mark.distanceM
+            // The same nearest-half-metre the voice uses, so the picture and
+            // the words never disagree about a near thing.
             val far = when {
                 metres < 0.9f -> "under 1 m"
-                metres < 10f -> "${metres.roundToInt()} m"
+                metres < 4f -> {
+                    val halves = (metres * 2f).roundToInt() / 2f
+                    if (halves % 1f == 0f) "${halves.toInt()} m"
+                    else String.format(Locale.US, "%.1f m", halves)
+                }
                 else -> "${metres.roundToInt()} m"
             }
             val text = "${mark.label} · ~$far"

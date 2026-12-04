@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import android.hardware.camera2.CameraCharacteristics
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -18,6 +19,7 @@ import android.util.Log
 import android.util.Size
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.core.ImageProxy
@@ -26,6 +28,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
 
 /**
  * Keeps the camera looking at the road while the screen is off, the phone is
@@ -125,10 +128,29 @@ class CameraSafetyService : LifecycleService() {
 
     private var previewSurface: Preview.SurfaceProvider? = null
     private var analysis: ImageAnalysis? = null
+
+    /**
+     * The picture use case, made once and reused.
+     *
+     * A fresh Preview on every bind gives the screen a new surface request it
+     * may never answer, which is a black card. The same object, handed the
+     * screen's surface again, keeps the picture where the screen already is.
+     */
+    private var preview: Preview? = null
+
+    /** True while a bind is already waiting to run. */
+    private var bindPending = false
     private val main = Handler(Looper.getMainLooper())
 
     /** True when the current camera binding really includes the picture. */
     private var previewBound = false
+
+    // ---- the lens itself ----
+    /** Focal length of the lens, in millimetres, as the hardware reports it. */
+    private var lensFocalMm = 0f
+    private var sensorWidthMm = 0f
+    private var sensorHeightMm = 0f
+    private var focalSent = false
 
     private val output = object : SafetyBrain.Output {
         override fun buzz(code: String, ttlMs: Int) {
@@ -340,6 +362,9 @@ class CameraSafetyService : LifecycleService() {
                         val bitmap = toBitmap(proxy)
                         try {
                             if (bitmap != null && this::brain.isInitialized) {
+                                // Real lens data turns the metres from a guess
+                                // into a projection.
+                                passLens(proxy.width, proxy.height)
                                 brain.onFrame(bitmap)
                             }
                         } finally {
@@ -353,16 +378,7 @@ class CameraSafetyService : LifecycleService() {
                 }
 
                 this@CameraSafetyService.analysis = imageAnalysis
-                val bound = bindUseCases()
-                if (bound) {
-                    cameraTries = 0
-                    statusListener?.invoke("watching the road")
-                    updateNotification("Watching the road ahead")
-                    Log.i(TAG, "Camera bound, picture=$previewBound")
-                    if (prefs.getBool(Prefs.TORCH, false)) setTorch(true)
-                } else {
-                    retryCamera()
-                }
+                bindWhenScreenIsReady(0)
             } catch (e: Exception) {
                 retryCamera()
                 Log.w(TAG, "Camera could not start", e)
@@ -389,16 +405,16 @@ class CameraSafetyService : LifecycleService() {
         val provider = provider ?: return false
         val analysis = analysis ?: return false
         val surface = previewSurface
+        val picture = preview ?: Preview.Builder().build().also { preview = it }
 
         try {
             provider.unbindAll()
             if (surface != null) {
-                val preview = Preview.Builder().build()
-                preview.setSurfaceProvider(surface)
+                picture.setSurfaceProvider(surface)
                 camera = provider.bindToLifecycle(
                     this,
                     CameraSelector.DEFAULT_BACK_CAMERA,
-                    preview,
+                    picture,
                     analysis
                 )
                 previewBound = true
@@ -411,6 +427,7 @@ class CameraSafetyService : LifecycleService() {
                 previewBound = false
             }
             started.set(true)
+            readLens()
             return true
         } catch (e: Throwable) {
             Log.w(TAG, "Could not add the live picture to the camera", e)
@@ -419,6 +436,7 @@ class CameraSafetyService : LifecycleService() {
         // Second try: watch the road with no picture at all.
         previewBound = false
         return try {
+            preview?.setSurfaceProvider(null)
             provider.unbindAll()
             camera = provider.bindToLifecycle(
                 this,
@@ -426,6 +444,7 @@ class CameraSafetyService : LifecycleService() {
                 analysis
             )
             started.set(true)
+            readLens()
             true
         } catch (e: Throwable) {
             Log.w(TAG, "Could not bind the camera at all", e)
@@ -469,23 +488,124 @@ class CameraSafetyService : LifecycleService() {
         }, 1200L * cameraTries)
     }
 
-    /** Called by the screen while it is visible. */
+    // ---------------------------------------------------------
+    //  The lens
+    // ---------------------------------------------------------
+    /**
+     * Reads the real lens from the camera hardware.
+     *
+     * Phones differ by nearly a factor of two in field of view, so assuming
+     * one value is what made the same thing measure differently on two
+     * phones. With the focal length and the sensor size, the pixels a thing
+     * takes up can be turned into metres honestly.
+     */
+    private fun readLens() {
+        val bound = camera ?: return
+        try {
+            val info = Camera2CameraInfo.from(bound.cameraInfo)
+            val focal = info
+                .getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
+                ?.firstOrNull()
+            val size = info.getCameraCharacteristic(
+                CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE
+            )
+            if (focal != null && size != null &&
+                focal > 0f && size.width > 0f && size.height > 0f
+            ) {
+                lensFocalMm = focal
+                sensorWidthMm = size.width
+                sensorHeightMm = size.height
+                Log.i(TAG, "Lens: ${focal}mm on ${size.width} x ${size.height}mm")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "The lens size was not readable", e)
+        }
+    }
+
+    /**
+     * Turns millimetres into pixels for the frames the brain receives.
+     *
+     * Turning the picture upright does not change the focal length in pixels,
+     * so this one number serves both axes. When the sensor and the frame have
+     * the same shape, the two readings agree exactly.
+     */
+    private fun passLens(width: Int, height: Int) {
+        if (focalSent || lensFocalMm <= 0f) return
+        if (width <= 0 || height <= 0) return
+        val frameAspect = width.toFloat() / height
+        val sensorAspect = sensorWidthMm / sensorHeightMm
+        val byWidth = lensFocalMm * width / sensorWidthMm
+        val byHeight = lensFocalMm * height / sensorHeightMm
+        // A cropped frame makes the two disagree; take the shorter reading, so
+        // a warning comes a step early rather than a step late.
+        val focal = if (abs(frameAspect - sensorAspect) < 0.05f) {
+            (byWidth + byHeight) / 2f
+        } else {
+            minOf(byWidth, byHeight)
+        }
+        brain.setFocalPx(focal)
+        focalSent = true
+        Log.i(TAG, "Focal length in the picture: ${focal}px")
+    }
+
+    /** Called by the screen while its camera page is really on screen. */
     fun attachPreview(surfaceProvider: Preview.SurfaceProvider) {
+        val changed = previewSurface !== surfaceProvider
         previewSurface = surfaceProvider
         // No camera yet: startCamera() will bind the picture with the analysis.
         if (provider == null) return
-        // Already showing a picture: nothing to do.
-        if (previewBound) return
-        // Unbinding and binding again in the same instant is what leaves some
-        // phones with a black rectangle. A short breath in between fixes it.
-        main.postDelayed({ bindUseCases() }, 150L)
+        // Already showing a picture on this very surface: nothing to do.
+        if (previewBound && !changed) return
+        bindSoon()
     }
 
     /** The screen went away: keep watching the road, drop the picture. */
     fun detachPreview() {
+        if (previewSurface == null && !previewBound) return
         previewSurface = null
         if (!previewBound) return
-        main.postDelayed({ bindUseCases() }, 150L)
+        bindSoon()
+    }
+
+    /**
+     * Waits a moment for the screen to hand over its picture surface.
+     *
+     * The screen that starts the camera needs one layout pass before its
+     * picture can be shown. Binding without it and unbinding again to add it
+     * is exactly what leaves the very first picture black.
+     */
+    private fun bindWhenScreenIsReady(tries: Int) {
+        if (previewSurface == null && tries < 6) {
+            main.postDelayed({ bindWhenScreenIsReady(tries + 1) }, 150L)
+            return
+        }
+        if (bindUseCases()) {
+            cameraTries = 0
+            statusListener?.invoke("watching the road")
+            updateNotification("Watching the road ahead")
+            Log.i(TAG, "Camera bound, picture=$previewBound")
+            if (prefs.getBool(Prefs.TORCH, false)) setTorch(true)
+        } else {
+            retryCamera()
+        }
+    }
+
+    /**
+     * One rebind at a time, after a short breath.
+     *
+     * Unbinding and binding again in the same instant is what leaves some
+     * phones with a black rectangle.
+     */
+    private fun bindSoon() {
+        if (bindPending) return
+        bindPending = true
+        main.postDelayed(
+            {
+                bindPending = false
+                bindUseCases()
+            },
+            200L
+        )
     }
 
     /** Turns one camera frame into an upright bitmap. */

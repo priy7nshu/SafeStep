@@ -11,6 +11,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import java.io.ByteArrayOutputStream
+import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.asin
@@ -149,6 +150,15 @@ class SafetyBrain(
      */
     @Volatile private var pitch = 0f
 
+    /** The real focal length of the lens, in picture pixels, once known. */
+    @Volatile private var hardwareFocalPx = 0f
+
+    // ---- steady distances ----
+    private class DistanceTrack(var metres: Float, var at: Long)
+
+    private val tracks = HashMap<String, DistanceTrack>()
+    private val trackLock = Any()
+
     /** How much of the middle of the picture is one smooth, plain surface. */
     private var wallFlat = 0f
 
@@ -201,6 +211,14 @@ class SafetyBrain(
 
     /** True when the small on-phone object model really loaded. */
     fun eyeReady(): Boolean = detectorReady
+
+    /**
+     * The camera service reads the lens from the hardware and passes the focal
+     * length here. Until then a typical phone lens is assumed.
+     */
+    fun setFocalPx(pixels: Float) {
+        if (pixels > 1f) hardwareFocalPx = pixels
+    }
 
     private val sensorManager =
         context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
@@ -935,12 +953,52 @@ class SafetyBrain(
     // ---------------------------------------------------------
     private fun startSteps() {
         val manager = sensorManager ?: return
+
+        // The fused rotation sensor gives the true tilt of the phone in the
+        // world, which is exactly what the metres are measured against.
+        val rotation = manager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        if (rotation != null) {
+            manager.registerListener(tiltListener, rotation, SensorManager.SENSOR_DELAY_GAME, main)
+            rotationRegistered = true
+        }
+
         val accel = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
         manager.registerListener(stepListener, accel, SensorManager.SENSOR_DELAY_GAME, main)
     }
 
     private fun stopSteps() {
         sensorManager?.unregisterListener(stepListener)
+        if (rotationRegistered) {
+            sensorManager?.unregisterListener(tiltListener)
+            rotationRegistered = false
+        }
+    }
+
+    private var rotationRegistered = false
+    private val tiltMatrix = FloatArray(9)
+
+    /**
+     * How far the camera is tipped down, from the phone's own orientation.
+     *
+     * The camera looks along the phone's -Z axis. The rotation matrix puts the
+     * phone's axes into the world, so the height of that axis above the
+     * horizon is the tilt: 0 means looking straight ahead, 90 degrees means
+     * looking at the ground.
+     */
+    private val tiltListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            SensorManager.getRotationMatrixFromVector(tiltMatrix, event.values)
+            // In the world frame Z points at the sky, and the camera looks
+            // along the phone's -Z: that third column of the matrix is the
+            // camera's height above the horizon.
+            val down = asin(tiltMatrix[8].coerceIn(-1f, 1f))
+            val wanted = down.coerceIn(0f, MAX_PITCH)
+            // Smoothed once more: a swinging phone must not swing the metres
+            // with it.
+            pitch = pitch * 0.85f + wanted * 0.15f
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
     }
 
     private val stepListener = object : SensorEventListener {
@@ -951,14 +1009,16 @@ class SafetyBrain(
             val g = sqrt(x * x + y * y + z * z) / SensorManager.GRAVITY_EARTH
             smoothedG = smoothedG * 0.9f + g * 0.1f
 
-            // How far the phone is tipped down. With the camera looking along
-            // the back of the phone, a positive z means the phone leans back
-            // and the camera points at the ground: pitch up from zero.
-            val norm = g * SensorManager.GRAVITY_EARTH
-            if (norm > 0.1f) {
-                val tilt = asin((z / norm).coerceIn(-1f, 1f))
-                val wanted = tilt.coerceIn(0f, MAX_PITCH)
-                pitch = pitch * 0.92f + wanted * 0.08f
+            // A phone with no rotation sensor can still give the tilt: its
+            // up direction points away from gravity, so the component along
+            // the camera's axis is how far down the camera looks.
+            if (!rotationRegistered) {
+                val norm = g * SensorManager.GRAVITY_EARTH
+                if (norm > 0.1f) {
+                    val down = asin((z / norm).coerceIn(-1f, 1f))
+                    val wanted = down.coerceIn(0f, MAX_PITCH)
+                    pitch = pitch * 0.92f + wanted * 0.08f
+                }
             }
 
             val now = SystemClock.elapsedRealtime()
@@ -1071,7 +1131,16 @@ class SafetyBrain(
     private fun distanceWords(metres: Float): String = when {
         metres < 0.9f -> "very close"
         metres < 1.8f -> "about one metre"
+        // Near things get the nearest half metre: "three and a half" is a
+        // lot more useful at a kerb than "four".
+        metres < 4f -> "about ${halfMetres(metres)} metres"
         else -> "about ${metres.roundToInt()} metres"
+    }
+
+    private fun halfMetres(metres: Float): String {
+        val halves = (metres * 2f).roundToInt() / 2f
+        return if (halves % 1f == 0f) halves.toInt().toString()
+        else String.format(Locale.US, "%.1f", halves)
     }
 
     /** "car" is said as "Car", "dining table" as "Table". */
@@ -1132,36 +1201,117 @@ class SafetyBrain(
         one.fixedDistanceM?.let { return it.coerceIn(0.3f, 25f) }
 
         val frameH = one.height.coerceAtLeast(1)
+        val frameW = one.width.coerceAtLeast(1)
         val boxHeight = (one.bottom - one.top).coerceAtLeast(1).toFloat()
         val tall = (boxHeight / frameH).coerceIn(0.02f, 1f)
-
-        // 1. The floor method. Nearly everything that matters stands on the
-        //    ground, and the point where it meets the ground can be measured
-        //    from a chest-worn camera, whatever the thing is made of. This is
-        //    what makes the metres work through the road and the pavement, and
-        //    its what lets a plain wall be measured at all.
-        val onGround = groundDistance(one.bottom, frameH)
 
         // Nothing can measure something that fills the picture any more, so
         // only the very fullest boxes are read off their size.
         if (tall >= 0.78f) return (FILL_METRES / tall).coerceIn(0.35f, 0.8f)
 
-        // 2. The size method, corrected for the tilt of a phone in a pocket:
-        //    a phone leaning down makes everything look shorter, which would
-        //    otherwise read as "further away".
-        val measured = CALIBRATION * frameH * realHeight(one.label) / boxHeight * cos(pitch)
+        val focal = focalPx(frameW, frameH)
 
-        // A box running past the bottom of the picture is closer than the
-        // nearest ground point the camera can see, so the floor cannot help.
-        val baseOutOfFrame = one.bottom >= frameH - 2
-        val metres = if (onGround != null && !baseOutOfFrame) {
-            // The more cautious of the two: a warning a step early is better
-            // than walking into a wall.
-            minOf(onGround, measured)
-        } else {
-            measured
+        // 1. The size method, in real geometry: a person 1.65 m tall, 3 m
+        //    away, takes up focal × 1.65 ÷ 3 pixels. The focal length comes
+        //    from the lens itself, and the tilt of the phone is measured, so
+        //    this is a projection, not a fudge factor.
+        val measured = knownHeight(one.label)?.let { real ->
+            focal * real * cos(pitch) / boxHeight
         }
-        return metres.coerceIn(0.3f, 25f)
+
+        // 2. The floor method. It needs no idea what the thing is, which is
+        //    what lets a plain wall be measured at all, but it leans on how
+        //    high the phone is carried, which is only assumed.
+        val baseOutOfFrame = one.bottom >= frameH - 2
+        val onGround =
+            if (baseOutOfFrame) null else groundDistance(one.bottom, frameH, frameW)
+
+        val metres = when {
+            measured != null && onGround != null -> {
+                // Two independent readings of one thing. When they agree, use
+                // both; when they disagree, keep the one built on a real
+                // height and a real lens.
+                if (measured / onGround in 0.75f..1.35f) {
+                    (measured + onGround) / 2f
+                } else {
+                    measured
+                }
+            }
+
+            measured != null -> measured
+            onGround != null -> onGround
+            else -> focal * realHeight(one.label) * cos(pitch) / boxHeight
+        }
+
+        // One bad box must not make the number jump. Each reading is steadied
+        // against the last few for the same thing in the same place, so the
+        // metres move the way the wearer walks instead of flickering.
+        val key = "${one.label.trim().lowercase()}|${directionOf(one.left, one.right, frameW)}"
+        return smooth(key, metres.coerceIn(0.3f, 25f), SystemClock.elapsedRealtime())
+    }
+
+    /**
+     * The camera's focal length in picture pixels.
+     *
+     * The camera service reads the real lens from the hardware and passes it
+     * in. When a phone will not say, a typical phone lens is assumed. The
+     * focal length is the same on both axes, so it is worked out from the
+     * shorter side and does not change when the picture is turned upright.
+     */
+    private fun focalPx(frameW: Int, frameH: Int): Float {
+        val measured = hardwareFocalPx
+        if (measured > 1f) return measured
+        val short = minOf(frameW, frameH).coerceAtLeast(1)
+        return 0.5f * short / tan(VERTICAL_HALF_FOV)
+    }
+
+    /**
+     * Steadies one distance against the last few readings for the same thing.
+     *
+     * A jump of more than half in a third of a second is a bad box, not a
+     * walking pace, so it is pulled in; everything else follows smoothly.
+     */
+    private fun smooth(key: String, raw: Float, now: Long): Float = synchronized(trackLock) {
+        val track = tracks[key]
+        if (track == null || now - track.at > 2000L) {
+            tracks[key] = DistanceTrack(raw, now)
+            if (tracks.size > 60) {
+                val cutoff = now - 6000L
+                tracks.entries.removeAll { it.value.at < cutoff }
+            }
+            return raw
+        }
+        if (now - track.at < 60L) return track.metres
+        val gated = raw.coerceIn(track.metres / 1.5f, track.metres * 1.5f)
+        track.metres = track.metres * 0.6f + gated * 0.4f
+        track.at = now
+        track.metres
+    }
+
+    /**
+     * Heights SafeStep is sure about, in metres.
+     *
+     * A wall or an unknown thing has no honest height, so nothing is claimed
+     * and the floor method speaks instead.
+     */
+    private fun knownHeight(raw: String): Float? = when (raw.trim().lowercase()) {
+        "person" -> 1.65f
+        "car", "taxi" -> 1.50f
+        "truck" -> 2.90f
+        "bus" -> 3.10f
+        "train" -> 3.20f
+        "motorcycle", "bicycle" -> 1.50f
+        "horse" -> 1.60f
+        "cow" -> 1.40f
+        "dog" -> 0.55f
+        "cat" -> 0.30f
+        "chair" -> 0.90f
+        "bench" -> 0.85f
+        "couch" -> 0.85f
+        "dining table" -> 0.75f
+        "refrigerator" -> 1.80f
+        "potted plant" -> 0.70f
+        else -> null
     }
 
     /**
@@ -1175,9 +1325,9 @@ class SafetyBrain(
      *
      * Null when the point is too close to the horizon to say anything useful.
      */
-    private fun groundDistance(yBottom: Int, frameH: Int): Float? {
+    private fun groundDistance(yBottom: Int, frameH: Int, frameW: Int): Float? {
         if (pitch >= MAX_PITCH - 0.01f) return null
-        val focal = frameH / (2f * tan(VERTICAL_HALF_FOV))
+        val focal = focalPx(frameW, frameH)
         val horizon = frameH / 2f - focal * tan(pitch)
         val below = yBottom - horizon
         if (below < 8f) return null
@@ -1430,9 +1580,6 @@ class SafetyBrain(
     companion object {
         private const val TAG = "SafeStepBrain"
 
-        /** Tuned for a chest-worn phone: distance ≈ 0.45 × real height ÷ picture height. */
-        private const val CALIBRATION = 0.45f
-
         /** A box that fills the picture is this close, in metres. */
         private const val FILL_METRES = 0.5f
 
@@ -1471,8 +1618,12 @@ class SafetyBrain(
         /** Phone in a chest pocket, about 1.3 m above the road. */
         private const val CAMERA_HEIGHT = 1.30f
 
-        /** Half the vertical field of view of a phone camera, in radians. */
-        private const val VERTICAL_HALF_FOV = 0.43f
+        /**
+         * Half the vertical field of view of a typical phone camera, in
+         * radians. Used only when the hardware will not give the focal
+         * length; the shorter picture side is where it is measured.
+         */
+        private const val VERTICAL_HALF_FOV = 0.50f
 
         /** Beyond this tilt the floor method stops making sense. */
         private const val MAX_PITCH = 0.95f

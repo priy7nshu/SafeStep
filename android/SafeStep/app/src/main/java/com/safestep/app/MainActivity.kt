@@ -334,7 +334,7 @@ class MainActivity : Activity() {
     private fun styleTab(tab: View, active: Boolean) {
         tab.setBackgroundResource(if (active) R.drawable.bg_nav_active else 0)
         val label = (tab as LinearLayout).getChildAt(1) as TextView
-        label.setTextColor(Color.parseColor(if (active) "#FF4A2FA8" else "#FF6E6790"))
+        label.setTextColor(Color.parseColor(if (active) "#FF20583A" else "#FF55685B"))
         label.setTypeface(null, if (active) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
     }
 
@@ -519,7 +519,7 @@ class MainActivity : Activity() {
                 "3. Tap “Create API key”, then copy it.\n" +
                 "4. Come back, tap “Paste key”, then Save."
             textSize = 14f
-            setTextColor(Color.parseColor("#FF3B3355"))
+            setTextColor(Color.parseColor("#FF283A2D"))
         })
 
         val field = EditText(this).apply {
@@ -614,10 +614,10 @@ class MainActivity : Activity() {
             if (connected) R.drawable.bg_connect_on else R.drawable.bg_connect
         )
         homeConnectButton.setTextColor(
-            if (connected) Color.parseColor("#FF241C3B") else Color.WHITE
+            if (connected) Color.parseColor("#FF182A1E") else Color.WHITE
         )
         focusConnectButton.setTextColor(
-            if (connected) Color.parseColor("#FF241C3B") else Color.WHITE
+            if (connected) Color.parseColor("#FF182A1E") else Color.WHITE
         )
 
         homeStatus.text = if (connected) "Connected — you are protected" else "Not connected yet"
@@ -729,12 +729,25 @@ class MainActivity : Activity() {
         bindSwitch(R.id.swSmartLearn, Prefs.SMART_LEARN)
         bindSwitch(R.id.swTriggerVolume, Prefs.TRIGGER_VOLUME)
 
-        // The whole system, in one slide, in one tap. This is a safety
-        // control: the wearer asked for it, so there is no second question to
-        // answer while standing at a kerb.
+        // The whole system, in one slide, in one tap — but a tap, not a
+        // promise: an accidental slide asks first and changes nothing until
+        // the wearer answers.
         findViewById<Switch>(R.id.swSafeStepOn).setOnCheckedChangeListener { _, checked ->
             if (loadingSwitches) return@setOnCheckedChangeListener
-            applySafetyState(checked)
+            val now = prefs.getBool(Prefs.SAFESTEP_ON, true)
+            if (checked == now) return@setOnCheckedChangeListener
+            loadingSwitches = true
+            findViewById<Switch>(R.id.swSafeStepOn).isChecked = now
+            loadingSwitches = false
+            confirmThen(
+                if (checked) "Should I turn SafeStep on?"
+                else "Should I turn SafeStep off? Nothing will buzz.",
+                onYes = { applySafetyState(checked) },
+                onNo = {
+                    applySafetyState(now, quiet = true)
+                    speakLoud(if (checked) "SafeStep stays off." else "SafeStep stays on.")
+                }
+            )
         }
 
         // Vibration master reaches both safety and navigation.
@@ -745,9 +758,13 @@ class MainActivity : Activity() {
         }
 
         // The camera is a separate service; turning it off really stops it.
+        // The switch asks out loud first, so a slip of a finger is not a
+        // camera that has quietly gone dark.
         findViewById<Switch>(R.id.swCameraOn).setOnCheckedChangeListener { _, checked ->
             if (loadingSwitches) return@setOnCheckedChangeListener
-            applyCameraSwitch(checked)
+            val now = prefs.getBool(Prefs.CAMERA_ON, true)
+            if (checked == now) return@setOnCheckedChangeListener
+            askCamera(checked)
         }
 
         findViewById<Switch>(R.id.swVoiceMaster).setOnCheckedChangeListener { _, checked ->
@@ -796,7 +813,22 @@ class MainActivity : Activity() {
         }
         findViewById<Switch>(R.id.swTorch).setOnCheckedChangeListener { _, checked ->
             if (loadingSwitches) return@setOnCheckedChangeListener
-            setTorch(checked)
+            val now = prefs.getBool(Prefs.TORCH, false)
+            if (checked == now) return@setOnCheckedChangeListener
+            loadingSwitches = true
+            setSwitch(R.id.swTorch, now)
+            loadingSwitches = false
+            confirmThen(
+                if (checked) "Should I turn the flashlight on?"
+                else "Should I turn the flashlight off?",
+                onYes = { setTorch(checked) },
+                onNo = {
+                    speakLoud(
+                        if (checked) "The flashlight stays off."
+                        else "The flashlight stays on."
+                    )
+                }
+            )
         }
 
         // The Google key is a helper's job. It stays folded away unless the
@@ -1064,6 +1096,78 @@ class MainActivity : Activity() {
         if (service != null) service.speakNow(text) else localVoice().say(text)
     }
 
+    // ---------------------------------------------------------
+    //  One question before a big change
+    // ---------------------------------------------------------
+    /**
+     * A tap on something big is only a question until the wearer says yes.
+     *
+     * An accidental tap on the camera, the master switch or the flashlight
+     * is much easier to make than to notice, so the app asks out loud, opens
+     * the ears for the answer, and waits. "Yes" does it, "no" leaves
+     * everything exactly as it was, and silence changes nothing.
+     */
+    private data class Waiting(
+        val question: String,
+        val onYes: () -> Unit,
+        val onNo: () -> Unit
+    )
+
+    private var waiting: Waiting? = null
+    private var missedAnswers = 0
+
+    private val answerTimeout = Runnable {
+        if (waiting != null) {
+            waiting = null
+            missedAnswers = 0
+        }
+    }
+
+    private fun confirmThen(question: String, onYes: () -> Unit, onNo: () -> Unit) {
+        main.removeCallbacks(answerTimeout)
+        waiting = Waiting(question, onYes, onNo)
+        missedAnswers = 0
+
+        // The wearer touched the screen, so the ears open for the answer even
+        // if the microphone was shut a moment ago.
+        micOpened = true
+        prefs.setBool(Prefs.LISTEN_PAUSED, false)
+        updateListenButton()
+        updateDock()
+        speakLoud(question)
+        if (prefs.getBool(Prefs.VOICE_COMMANDS, true)) voiceCommands?.listenNow()
+        main.postDelayed(answerTimeout, 20_000L)
+    }
+
+    /**
+     * The answer to a waiting question, before any other command is read.
+     * Returns null when nothing was asked.
+     */
+    private fun answerPending(words: Set<String>): Boolean? {
+        val question = waiting ?: return null
+
+        val yes = words.any { it in YES_WORDS }
+        val no = words.any { it in NO_WORDS }
+
+        if (!yes && !no) {
+            missedAnswers++
+            if (missedAnswers < 2) {
+                speakLoud("Say yes to confirm, or no to cancel.")
+                return true
+            }
+            waiting = null
+            main.removeCallbacks(answerTimeout)
+            speakLoud("Nothing changed.")
+            question.onNo()
+            return true
+        }
+
+        waiting = null
+        main.removeCallbacks(answerTimeout)
+        if (yes) question.onYes() else question.onNo()
+        return true
+    }
+
     /** The dock always shows the state it is in, in big words. */
     private fun updateDock() {
         if (!::dockListen.isInitialized) return
@@ -1111,6 +1215,9 @@ class MainActivity : Activity() {
             ?.replace(Regex("[^a-z0-9]+"), " ")
             ?.trim()
         if (!asksForQuiet && !spoken.isNullOrBlank() && spoken.contains(said)) return false
+
+        // A tap asked a question: yes or no comes before every other command.
+        answerPending(words)?.let { return it }
 
         // Silence first: the one command that must never wait behind another
         // action, and it is done in one step.
@@ -1302,19 +1409,40 @@ class MainActivity : Activity() {
      * The camera on or off from the home page, in one tap.
      *
      * The switch is a page away and the wearer should not have to find it:
-     * the same one tap turns the eye on (asking for permission the first time)
-     * or really stops the service.
+     * the same one tap asks, out loud, before the eye is opened or closed.
      */
     private fun toggleCamera() {
-        val on = prefs.getBool(Prefs.CAMERA_ON, true)
-        if (!on && checkSelfPermission(Manifest.permission.CAMERA) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
-            return
-        }
-        applyCameraSwitch(!on)
-        speak(if (on) "Camera off." else "Camera on.")
+        askCamera(!prefs.getBool(Prefs.CAMERA_ON, true))
+    }
+
+    /**
+     * "Should I turn the camera off?" — and nothing happens until answered.
+     *
+     * The switch is put back where it was straight away, so the screen never
+     * claims a change the wearer has not agreed to.
+     */
+    private fun askCamera(on: Boolean) {
+        val now = prefs.getBool(Prefs.CAMERA_ON, true)
+        loadingSwitches = true
+        setSwitch(R.id.swCameraOn, now)
+        loadingSwitches = false
+
+        confirmThen(
+            if (on) "Should I turn the camera on?" else "Should I turn the camera off?",
+            onYes = {
+                if (!on && checkSelfPermission(Manifest.permission.CAMERA) !=
+                    PackageManager.PERMISSION_GRANTED
+                ) {
+                    requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
+                } else {
+                    applyCameraSwitch(on)
+                    speakLoud(if (on) "Camera on." else "Camera off.")
+                }
+            },
+            onNo = {
+                speakLoud(if (on) "The camera stays off." else "The camera stays on.")
+            }
+        )
     }
 
     /** The button always says what the camera is doing right now. */
@@ -1768,6 +1896,12 @@ class MainActivity : Activity() {
         /** One of these alone means "be quiet and stop listening". */
         private val QUIET_WORDS =
             setOf("stop", "quiet", "silence", "shut", "enough", "pause", "mute")
+
+        /** The answer to "should I …?". */
+        private val YES_WORDS =
+            setOf("yes", "yeah", "yep", "ok", "okay", "sure", "confirm", "correct")
+        private val NO_WORDS =
+            setOf("no", "nope", "nah", "dont", "cancel", "wrong", "negative")
 
         private const val REQ_MAIN = 201
         private const val REQ_BACKGROUND = 202

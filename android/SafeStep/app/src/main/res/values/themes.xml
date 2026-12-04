@@ -1,9 +1,9 @@
 <resources>
     <!-- Violet palette with a warm amber second colour. -->
     <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#FFFCFAFF</item>
-        <item name="android:colorAccent">#FF6C4BE0</item>
-        <item name="android:statusBarColor">#FFFCFAFF</item>
+        <item name="android:windowBackground">#FFF9FDF6</item>
+        <item name="android:colorAccent">#FF2F7D4F</item>
+        <item name="android:statusBarColor">#FFF9FDF6</item>
         <item name="android:navigationBarColor">#FFFFFFFF</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>

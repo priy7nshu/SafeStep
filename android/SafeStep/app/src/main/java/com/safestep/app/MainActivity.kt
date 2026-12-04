@@ -726,8 +726,7 @@ class MainActivity : Activity() {
         }
         findViewById<Switch>(R.id.swTorch).setOnCheckedChangeListener { _, checked ->
             if (loadingSwitches) return@setOnCheckedChangeListener
-            prefs.setBool(Prefs.TORCH, checked)
-            CameraSafetyService.get()?.setTorch(checked)
+            setTorch(checked)
         }
 
         // The Google key is a helper's job. It stays folded away unless the
@@ -761,7 +760,7 @@ class MainActivity : Activity() {
             main.postDelayed({ attachService(); onConnectTapped() }, 500L)
             return
         }
-        if (service.isConnected()) confirmDisconnect() else {
+        if (service.isConnected()) disconnectNow() else {
             ensurePermissions()
             service.connect()
             homeStatus.text = "Looking for the glasses…"
@@ -773,7 +772,7 @@ class MainActivity : Activity() {
      * One tap disconnects. There is no second question: the person who
      * pressed the button already told the app what they wanted.
      */
-    private fun confirmDisconnect() {
+    private fun disconnectNow() {
         svc()?.disconnectGlasses()
         updateConnectState(false)
         speak("Glasses disconnected.")
@@ -782,11 +781,6 @@ class MainActivity : Activity() {
     // ---------------------------------------------------------
     //  Camera view
     // ---------------------------------------------------------
-    /**
-     * The master slide. On: the camera watches and the glasses buzz. Off:
-     * everything stops at once — camera analysis, buzzes and voice warnings —
-     * so the wearer gets silence without hunting through the settings.
-     */
     /**
      * The whole system on or off — one switch, one tap, no second question.
      * It also says what it did, so the wearer knows without looking.
@@ -874,10 +868,7 @@ class MainActivity : Activity() {
 
     /** The place name out of "take me to the market". */
     private fun placeFrom(said: String): String {
-        val prefixes = listOf(
-            "take me to ", "navigate to ", "directions to ",
-            "walk to ", "go to ", "find "
-        )
+        val prefixes = listOf("take me to ", "go to ")
         for (prefix in prefixes) {
             val at = said.indexOf(prefix)
             if (at >= 0) return said.substring(at + prefix.length).trim()
@@ -893,35 +884,37 @@ class MainActivity : Activity() {
      * walking, stop, and the whole system off with one word after "safe step".
      */
     private fun handleVoicePhrase(raw: String): Boolean {
-        val said = raw.lowercase(Locale.US).trim().trim('.', '!', '?', ',')
-        if (said.isBlank()) return false
+        // The words, not the order: "camera off" and "turn off the
+        // camera" are the same sentence, and "where i am" and "where am i"
+        // are the same question. That is what keeps this list short.
+        val said = raw.lowercase(Locale.US)
+            .replace(Regex("[^a-z0-9]+"), " ")
+            .trim()
+        val words = said.split(" ").filter { it.isNotEmpty() }.toSet()
+        if (words.isEmpty()) return false
 
-        fun has(vararg phrases: String) = phrases.any { said.contains(it) }
+        fun has(vararg wanted: String) = wanted.all { it in words }
 
         val service = svc()
 
-        // Silence first. This is the one command that must never wait behind
-        // another action, and it is done in one step.
-        if (has(
-                "turn off safe step", "safe step off", "safestep off",
-                "stop everything", "turn everything off", "switch off safe step",
-                "shut it off"
-            )
+        // Silence first: the one command that must never wait behind another
+        // action, and it is done in one step.
+        if (has("safe", "step", "off") || has("safestep", "off") ||
+            has("stop", "everything")
         ) {
             if (prefs.getBool(Prefs.SAFESTEP_ON, true)) applySafetyState(false)
             else speak("SafeStep is already off.")
             return true
         }
-        if (has("turn on safe step", "safe step on", "safestep on", "turn everything on")) {
+        if (has("safe", "step", "on") || has("safestep", "on")) {
             applySafetyState(true)
             return true
         }
 
         when {
-            has(
-                "where am i", "where i am", "what place is this", "where is this",
-                "which place is this", "where am i now"
-            ) -> {
+            // A sentence with "go" is about the place, not about where the
+            // wearer is standing.
+            has("where", "am", "i") && !has("go") -> {
                 showPage(2)
                 if (service != null) {
                     service.whereAmI()
@@ -932,81 +925,58 @@ class MainActivity : Activity() {
                 return true
             }
 
-            has(
-                "where should i go", "where to go", "where do i go", "which way should i",
-                "which way do i", "how do i get there", "where am i going"
-            ) -> {
+            has("where", "go") -> {
                 showPage(2)
                 if (service != null) service.whereShouldIGo()
                 else speak("FootPilot is still starting. Ask again in a moment.")
                 return true
             }
 
-            has(
-                "what is in front", "what's in front", "what is ahead", "what's ahead",
-                "describe", "look ahead", "what do you see", "is the way clear",
-                "what is around me"
-            ) -> {
+            has("front") || has("ahead") -> {
                 speak(describeAhead())
                 return true
             }
 
-            // "How far" means the thing in front, or the place being walked to
-            // when a destination is set.
-            has("how far") -> {
-                if (prefs.getString(Prefs.DESTINATION, "").isNotBlank() && service != null) {
-                    showPage(2)
-                    service.whereShouldIGo()
-                } else {
-                    speak(describeAhead())
-                }
-                return true
-            }
-
-            has("start walking", "start navigation", "begin walking", "start the walk") -> {
+            has("start", "walking") -> {
                 startWalking()
                 return true
             }
 
-            has(
-                "stop walking", "stop navigation", "end the walk", "cancel the walk",
-                "stop the walk"
-            ) -> {
+            has("stop", "walking") -> {
                 service?.stopNavigation()
                 speak("Walking stopped.")
                 return true
             }
 
-            has("connect the glasses", "connect glasses", "find the glasses", "connect my glasses") -> {
+            has("connect", "glasses") -> {
                 onConnectTapped()
                 speak("Looking for the glasses.")
                 return true
             }
 
-            has("flashlight", "torch") -> {
-                val on = !prefs.getBool(Prefs.TORCH, false) && !has("off")
-                prefs.setBool(Prefs.TORCH, on)
-                setSwitch(R.id.swTorch, on)
-                val worked = CameraSafetyService.get()?.setTorch(on) == true
-                speak(
-                    when {
-                        worked && on -> "Flashlight on."
-                        worked -> "Flashlight off."
-                        else -> "The flashlight is not ready yet."
+            has("flashlight") || has("torch") -> {
+                when {
+                    has("off") -> setTorch(false)
+                    has("on") -> setTorch(true)
+                    else -> speak("Say, flashlight on, or, flashlight off.")
+                }
+                return true
+            }
+
+            has("camera") -> {
+                when {
+                    has("off") -> {
+                        applyCameraSwitch(false)
+                        speak("The camera is off.")
                     }
-                )
-                return true
-            }
 
-            has("camera off", "stop the camera", "turn off the camera") -> {
-                applyCameraSwitch(false)
-                speak("The camera is off.")
-                return true
-            }
+                    has("on") -> {
+                        applyCameraSwitch(true)
+                        speak("The camera is on.")
+                    }
 
-            has("camera on", "start the camera", "turn on the camera", "watch the road") -> {
-                applyCameraSwitch(true)
-                speak("The camera is on.")
+                    else -> speak("Say, camera on, or, camera off.")
+                }
                 return true
             }
 
@@ -1015,24 +985,17 @@ class MainActivity : Activity() {
                 return true
             }
 
-            has("my destination", "where am i going to") -> {
-                val place = prefs.getString(Prefs.DESTINATION, "")
+            has("help") || has("commands") -> {
                 speak(
-                    if (place.isBlank()) "No place is chosen yet." else "Your place is $place."
+                    "You can say: safe step off. Safe step on. Where am I. " +
+                        "What is in front of me. Where should I go. Start walking. " +
+                        "Stop walking. Take me to, and a place. Camera on. Camera off. " +
+                        "Flashlight on. Flashlight off. Battery. Connect the glasses."
                 )
                 return true
             }
 
-            has("help", "what can you do", "commands", "how do i use") -> {
-                speak(
-                    "You can say: where am I. What is in front of me. Where should I go. " +
-                        "Start walking. Stop walking. Take me to, and a place. " +
-                        "Camera on. Camera off. Flashlight. Battery. Safe step off."
-                )
-                return true
-            }
-
-            has("take me to", "navigate to", "directions to", "walk to", "go to", "find ") -> {
+            has("take", "me", "to") || has("go", "to") -> {
                 val place = placeFrom(said)
                 if (place.isBlank()) {
                     speak("Say, take me to, and then the name of the place.")
@@ -1071,6 +1034,23 @@ class MainActivity : Activity() {
         cameraStatus.text = "Camera is off."
         cameraOverlay.clear()
         seenChips.visibility = View.GONE
+    }
+
+    /** The phone light, from the switch and from the voice command alike. */
+    private fun setTorch(on: Boolean) {
+        prefs.setBool(Prefs.TORCH, on)
+        loadingSwitches = true
+        setSwitch(R.id.swTorch, on)
+        loadingSwitches = false
+
+        val worked = CameraSafetyService.get()?.setTorch(on) == true
+        speak(
+            when {
+                worked && on -> "Flashlight on."
+                worked -> "Flashlight off."
+                else -> "The flashlight is not ready yet."
+            }
+        )
     }
 
     private fun attachCamera() {

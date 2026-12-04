@@ -319,9 +319,13 @@ class CameraSafetyService : LifecycleService() {
                     .build()
 
                 imageAnalysis.setAnalyzer(cameraExecutor) { proxy ->
-                    // A single bad frame must never stop the camera. Every
+                    // A single bad frame must never stop the camera: every
                     // step in here used to be able to throw, and a throw on
-                    // this thread closes the whole app.
+                    // this thread closed the whole app. Only ordinary
+                    // failures are swallowed here; an Error (out of memory,
+                    // a missing native library) still has to show itself,
+                    // because a black picture that claims to be watching is
+                    // worse than a crash the wearer can report.
                     try {
                         val bitmap = toBitmap(proxy)
                         try {
@@ -331,7 +335,7 @@ class CameraSafetyService : LifecycleService() {
                         } finally {
                             bitmap?.recycle()
                         }
-                    } catch (e: Throwable) {
+                    } catch (e: Exception) {
                         Log.w(TAG, "A camera frame was dropped", e)
                     } finally {
                         runCatching { proxy.close() }

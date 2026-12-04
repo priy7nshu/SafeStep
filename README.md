@@ -90,10 +90,15 @@ Everything important can be done by voice while the screen is open:
 | "Where should I go" | the chosen place, how far it is, and the next turn |
 | "Start walking" / "Stop walking" | FootPilot on and off |
 | "Take me to the market" | finds the place and sets it as the destination |
-| "Camera on" / "Camera off", "Flashlight" | the camera and the phone torch |
+| "Camera on" / "Camera off" | the camera on the road |
+| "Flashlight on" / "Flashlight off" | the phone torch |
 | "Battery" | the phone battery, spoken |
-| "Safe step off" | silence, in one step, with one tap and no second question |
+| "Safe step off" / "Safe step on" | silence or warning, in one step, with one tap and no second question |
+| "Connect the glasses" | looks for the glasses again |
 | "Help" | the whole list again |
+
+Those are all the phrases it listens for; nothing else is guessed at. The
+same list is read out by "Help".
 
 ### 3. Build an APK by hand (no Android Studio)
 

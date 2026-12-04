@@ -257,7 +257,6 @@ class VoiceCommands(
                     break
                 }
             }
-            unrelated = !handled
             endRecognizer()
             // A short breath after answering, then the ears open again.
             restartSoon(if (handled) 1200L else 350L)
@@ -267,11 +266,6 @@ class VoiceCommands(
 
         override fun onEvent(eventType: Int, params: Bundle?) {}
     }
-
-    /** True when the last thing heard was not a command. */
-    @Volatile
-    var unrelated: Boolean = false
-        private set
 
     companion object {
         private const val TAG = "SafeStepEars"

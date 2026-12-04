@@ -70,6 +70,7 @@ class MainActivity : Activity() {
     private lateinit var geminiField: EditText
     private lateinit var shortcutStatus: TextView
     private lateinit var voiceStatus: TextView
+    private lateinit var listenToggleButton: Button
 
     private lateinit var navHome: View
     private lateinit var navSafe: View
@@ -127,6 +128,7 @@ class MainActivity : Activity() {
         geminiField = findViewById(R.id.geminiField)
         shortcutStatus = findViewById(R.id.shortcutStatus)
         voiceStatus = findViewById(R.id.voiceStatus)
+        listenToggleButton = findViewById(R.id.listenToggleButton)
 
         // The plain surface view is what leaves a black rectangle behind a
         // scrolling page on many phones; the texture version always paints.
@@ -211,6 +213,10 @@ class MainActivity : Activity() {
         ensurePermissions()
         val listening = prefs.getBool(Prefs.VOICE_COMMANDS, true)
         if (listening) voiceCommands?.start() else voiceCommands?.stop()
+        updateListenButton()
+        if (prefs.getBool(Prefs.LISTEN_PAUSED, false)) {
+            voiceStatus.text = "Paused. Say Start to wake me."
+        }
         if (GlassesService.canRun(this)) GlassesService.start(this)
         attachCamera()
         updateShortcutStatus()
@@ -362,8 +368,10 @@ class MainActivity : Activity() {
 
         // The app speaking and the app listening never overlap, or the
         // microphone hears SafeStep's own voice.
+        // The ears stay open while the app talks, so saying "stop" cuts the
+        // sentence off. Its own words are filtered out in handleVoicePhrase.
         service.speakingListener = { speaking ->
-            if (speaking) voiceCommands?.pause() else voiceCommands?.resume()
+            if (!speaking) voiceCommands?.resume()
         }
 
         updateConnectState(service.isConnected())
@@ -725,8 +733,18 @@ class MainActivity : Activity() {
             ) {
                 requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
             } else {
+                // Tapping the microphone is also the way out of "stop".
+                prefs.setBool(Prefs.LISTEN_PAUSED, false)
+                updateListenButton()
                 voiceCommands?.listenNow()
                 speak("Listening. Say, where am I.")
+            }
+        }
+        listenToggleButton.setOnClickListener {
+            if (prefs.getBool(Prefs.LISTEN_PAUSED, false)) {
+                resumeListening()
+            } else {
+                pauseListening()
             }
         }
         findViewById<Button>(R.id.describeButton).setOnClickListener {
@@ -837,6 +855,9 @@ class MainActivity : Activity() {
     /** Says one sentence, through the glasses service if it is up. */
     private fun speak(text: String) {
         if (text.isBlank()) return
+        // Quiet means quiet: after "stop" the answers stay unsaid. Safety
+        // warnings come from the camera service and still speak.
+        if (prefs.getBool(Prefs.LISTEN_PAUSED, false)) return
         val service = svc()
         if (service != null) {
             service.speakNow(text)
@@ -852,7 +873,7 @@ class MainActivity : Activity() {
         val engine = Voice(this)
         engine.enabled = prefs.getBool(Prefs.VOICE_MASTER, true)
         engine.onSpeakingChanged = { speaking ->
-            if (speaking) voiceCommands?.pause() else voiceCommands?.resume()
+            if (!speaking) voiceCommands?.resume()
         }
         fallbackVoice = engine
         return engine
@@ -880,12 +901,53 @@ class MainActivity : Activity() {
 
     /** The place name out of "take me to the market". */
     private fun placeFrom(said: String): String {
-        val prefixes = listOf("take me to ", "go to ")
+        val prefixes = listOf(
+            "navigate to ", "directions to ", "route to ",
+            "change destination to ", "change destination ",
+            "set destination to ", "set destination ",
+            "take me to ", "go to ", "destination "
+        )
         for (prefix in prefixes) {
             val at = said.indexOf(prefix)
-            if (at >= 0) return said.substring(at + prefix.length).trim()
+            if (at >= 0) {
+                val place = said.substring(at + prefix.length).trim()
+                if (place.isNotEmpty()) return place
+            }
         }
         return ""
+    }
+
+    /**
+     * "Stop": silence at once, and no more acting on what is said in the room.
+     *
+     * The ears stay open for "start" and for the safety phrases, so the wearer
+     * can wake it again without looking; everything else is somebody else's
+     * conversation.
+     */
+    private fun pauseListening() {
+        prefs.setBool(Prefs.LISTEN_PAUSED, true)
+        svc()?.stopSpeaking()
+        fallbackVoice?.stop()
+        voiceStatus.text = "Paused. Say Start to wake me."
+        updateListenButton()
+    }
+
+    private fun resumeListening(announce: Boolean = true) {
+        prefs.setBool(Prefs.LISTEN_PAUSED, false)
+        if (prefs.getBool(Prefs.VOICE_COMMANDS, true)) voiceCommands?.listenNow()
+        voiceStatus.text = "Listening"
+        updateListenButton()
+        if (announce) speak("Listening.")
+    }
+
+    /** The button always says what the ears are doing right now. */
+    private fun updateListenButton() {
+        if (!::listenToggleButton.isInitialized) return
+        listenToggleButton.text = if (prefs.getBool(Prefs.LISTEN_PAUSED, false)) {
+            "▶  START LISTENING"
+        } else {
+            "⏸  STOP LISTENING"
+        }
     }
 
     /**
@@ -909,6 +971,15 @@ class MainActivity : Activity() {
 
         val service = svc()
 
+        // The app's own voice is not a command. The ears stay open while it
+        // talks, so a phrase that is part of what it just said is ignored —
+        // except the quiet words, which must work at any moment.
+        val asksForQuiet = words.any { it in QUIET_WORDS }
+        val spoken = service?.lastSpoken()?.lowercase(Locale.US)
+            ?.replace(Regex("[^a-z0-9]+"), " ")
+            ?.trim()
+        if (!asksForQuiet && !spoken.isNullOrBlank() && spoken.contains(said)) return false
+
         // Silence first: the one command that must never wait behind another
         // action, and it is done in one step.
         if (has("safe", "step", "off") || has("safestep", "off") ||
@@ -920,6 +991,32 @@ class MainActivity : Activity() {
         }
         if (has("safe", "step", "on") || has("safestep", "on")) {
             applySafetyState(true)
+            return true
+        }
+
+        val wake = has("start", "listening") || has("wake", "up") ||
+            has("resume", "listening") || has("listen", "again") ||
+            (has("start") && !has("walking") && !has("navigation") &&
+                !has("navigate") && !has("destination") && !has("directions"))
+
+        // Asleep after "stop": only waking it up, or the safety switch above,
+        // does anything. A conversation in the room is not a command.
+        if (prefs.getBool(Prefs.LISTEN_PAUSED, false)) {
+            if (wake) resumeListening()
+            return wake
+        }
+        if (wake) {
+            resumeListening()
+            return true
+        }
+
+        // "Stop" on its own: cut the sentence off and stop listening to the
+        // room. "Stop walking" and "stop the camera" are left to their own
+        // commands below.
+        if (asksForQuiet && !has("walking") && !has("navigation") &&
+            !has("camera") && !has("torch") && !has("flashlight")
+        ) {
+            pauseListening()
             return true
         }
 
@@ -954,7 +1051,7 @@ class MainActivity : Activity() {
                 return true
             }
 
-            has("stop", "walking") -> {
+            has("stop", "walking") || has("stop", "navigation") -> {
                 service?.stopNavigation()
                 speak("Walking stopped.")
                 return true
@@ -999,25 +1096,42 @@ class MainActivity : Activity() {
 
             has("help") || has("commands") -> {
                 speak(
-                    "You can say: safe step off. Safe step on. Where am I. " +
-                        "What is in front of me. Where should I go. Start walking. " +
-                        "Stop walking. Take me to, and a place. Camera on. Camera off. " +
-                        "Flashlight on. Flashlight off. Battery. Connect the glasses."
+                    "You can say: where am I. What is in front of me. Where should I go. " +
+                        "Navigate to, and a place. Change destination to, and a place. " +
+                        "Start walking. Stop walking. Show the map. Camera on. Camera off. " +
+                        "Flashlight on. Flashlight off. Battery. Connect the glasses. " +
+                        "Safe step off. Say stop to make me quiet, and start to wake me."
                 )
                 return true
             }
 
-            has("take", "me", "to") || has("go", "to") -> {
+            has("take", "me", "to") || has("go", "to") || has("navigate") ||
+                has("destination") || has("directions") -> {
                 val place = placeFrom(said)
                 if (place.isBlank()) {
-                    speak("Say, take me to, and then the name of the place.")
+                    speak("Say, navigate to, and then the name of the place.")
                 } else {
+                    // "Navigate to …" starts the walk by itself, like a map
+                    // app. "Set destination" only marks the place.
+                    val startNow = has("navigate") || has("directions") || has("start")
                     showPage(2)
                     destinationText.text = "Looking for $place…"
-                    speak("Looking for $place.")
-                    if (service != null) service.searchDestination(place)
-                    else speak("FootPilot is still starting. Ask again in a moment.")
+                    speak(
+                        if (startNow) "Finding $place. Starting the walk."
+                        else "Looking for $place."
+                    )
+                    if (service != null) {
+                        service.searchDestination(place, startNow)
+                    } else {
+                        speak("FootPilot is still starting. Ask again in a moment.")
+                    }
                 }
+                return true
+            }
+
+            has("map") -> {
+                showPage(2)
+                speak("Map open. Tap the map, or say, navigate to, and the place.")
                 return true
             }
         }
@@ -1516,6 +1630,10 @@ class MainActivity : Activity() {
     companion object {
         /** Set when the app is opened by four shakes or the volume pair. */
         const val EXTRA_FROM_TRIGGER = "from_trigger"
+
+        /** One of these alone means "be quiet and stop listening". */
+        private val QUIET_WORDS =
+            setOf("stop", "quiet", "silence", "shut", "enough", "pause", "mute")
 
         private const val REQ_MAIN = 201
         private const val REQ_BACKGROUND = 202

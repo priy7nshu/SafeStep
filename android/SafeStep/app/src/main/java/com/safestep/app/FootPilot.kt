@@ -85,8 +85,18 @@ class FootPilot(
         destLng = prefs.getString(Prefs.DEST_LNG, "0").toDoubleOrNull() ?: 0.0
     }
 
-    /** A place chosen on the map. */
-    fun setDestination(name: String, lat: Double, lng: Double) {
+    /**
+     * A place chosen on the map, or found from a spoken name.
+     *
+     * [startAfter] is the "navigate to …" case: the walk begins as soon as
+     * the place is on the map, with no second instruction needed.
+     */
+    fun setDestination(
+        name: String,
+        lat: Double,
+        lng: Double,
+        startAfter: Boolean = false
+    ) {
         destination = name.trim().ifBlank { "your destination" }
         destLat = lat
         destLng = lng
@@ -94,11 +104,15 @@ class FootPilot(
         prefs.setString(Prefs.DEST_LAT, lat.toString())
         prefs.setString(Prefs.DEST_LNG, lng.toString())
         cb.navStatus("Destination: $destination")
-        cb.navSay("Destination set to $destination. Tap start walking.")
+        if (!startAfter) {
+            cb.navSay(
+                "Destination set to $destination. Tap start walking, or say, start walking."
+            )
+        }
     }
 
     /** Spoken destination: OpenStreetMap finds the place, free of charge. */
-    fun searchDestination(query: String) {
+    fun searchDestination(query: String, startAfter: Boolean = false) {
         val text = query.trim()
         if (text.isBlank()) return
         cb.navStatus("Looking for $text…")
@@ -109,7 +123,8 @@ class FootPilot(
                     cb.navStatus("I could not find $text. Try the map instead.")
                     cb.navSay("I could not find $text. Tap the map to choose the place.")
                 } else {
-                    setDestination(found.first, found.second, found.third)
+                    setDestination(found.first, found.second, found.third, startAfter)
+                    if (startAfter) start()
                 }
             }
         }.start()
@@ -532,7 +547,8 @@ class FootPilot(
             announcedApproach = true
             cb.navBuzz(if (target.side < 0) "AL" else "AR", 600)
             cb.navSay(
-                "${if (target.side < 0) "Left" else "Right"} turn in ${dist.roundToInt()} metres."
+                "Go ${if (target.side < 0) "left" else "right"} in " +
+                    "${dist.roundToInt()} metres."
             )
         }
 
@@ -541,11 +557,11 @@ class FootPilot(
             when {
                 target.side < 0 -> {
                     cb.navBuzz("L", 1600)
-                    cb.navSay("Turn left now.")
+                    cb.navSay("Go left now.")
                 }
                 target.side > 0 -> {
                     cb.navBuzz("R", 1600)
-                    cb.navSay("Turn right now.")
+                    cb.navSay("Go right now.")
                 }
                 else -> cb.navSay("Keep going straight.")
             }

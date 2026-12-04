@@ -31,6 +31,16 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
     /** Told when speech starts and stops, so listening can pause. */
     var onSpeakingChanged: ((Boolean) -> Unit)? = null
 
+    /**
+     * The last few sentences, so the microphone never mistakes the app's own
+     * voice for a command. The ears stay open while it talks (that is how
+     * "stop" cuts a sentence off), so this is what keeps it honest.
+     */
+    @Volatile
+    private var recent: List<String> = emptyList()
+
+    fun recentText(): String = recent.joinToString(" ")
+
     init {
         runCatching { tts = TextToSpeech(context.applicationContext, this) }
     }
@@ -71,12 +81,16 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
     private fun setSpeaking(value: Boolean) {
         if (speaking == value) return
         speaking = value
+        // Once the app is quiet, its old words are no longer a reason to
+        // ignore what the wearer says next.
+        if (!value) recent = emptyList()
         main.post { onSpeakingChanged?.invoke(value) }
     }
 
     /** interrupt = true cuts off whatever is being said (used for dangers). */
     fun say(text: String, interrupt: Boolean = false) {
         if (!enabled || !ready || text.isBlank()) return
+        recent = (recent + text).takeLast(3)
         val mode = if (interrupt) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
         runCatching { tts?.speak(text, mode, null, "safestep") }
     }

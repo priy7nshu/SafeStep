@@ -329,6 +329,19 @@
                             android:textSize="18sp"
                             android:textStyle="bold" />
 
+                        <Button
+                            android:id="@+id/listenToggleButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:background="@drawable/bg_btn_ghost"
+                            android:minHeight="56dp"
+                            android:text="⏸  STOP LISTENING"
+                            android:textAllCaps="false"
+                            android:textColor="#FF4A2FA8"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
                         <TextView
                             android:id="@+id/voiceStatus"
                             android:layout_width="match_parent"

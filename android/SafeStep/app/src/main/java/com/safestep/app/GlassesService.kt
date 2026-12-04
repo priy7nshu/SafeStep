@@ -299,12 +299,21 @@ class GlassesService : Service(), SafeStepBle.Listener {
         voice.enabled = prefs.getBool(Prefs.VOICE_MASTER, true)
     }
 
+    /** Cuts off whatever the app is saying right now. */
+    fun stopSpeaking() {
+        voice.stop()
+    }
+
+    /** The sentences just said, so the ears can ignore the app's own voice. */
+    fun lastSpoken(): String = voice.recentText()
+
     fun savedDestination(): String = footPilot.destinationName()
 
     fun setDestination(name: String, lat: Double, lng: Double) =
         footPilot.setDestination(name, lat, lng)
 
-    fun searchDestination(text: String) = footPilot.searchDestination(text)
+    fun searchDestination(text: String, startAfter: Boolean = false) =
+        footPilot.searchDestination(text, startAfter)
 
     fun startNavigation() = footPilot.start()
 

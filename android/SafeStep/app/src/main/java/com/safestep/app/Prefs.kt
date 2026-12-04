@@ -58,6 +58,9 @@ class Prefs(context: Context) {
         // Speaking commands ("where am I", "start walking")
         const val VOICE_COMMANDS = "voice_commands"
 
+        // Said "stop": the app is quiet and ignores the room until "start"
+        const val LISTEN_PAUSED = "listen_paused"
+
         // Camera torch, for a sighted helper and for a dark street
         const val TORCH = "torch"
 

@@ -229,7 +229,12 @@ class CameraSafetyService : LifecycleService() {
             brain.marker = { marks -> marksListener?.invoke(marks) }
             brain.dictateListener = { text ->
                 val screen = dictateListener
-                if (screen != null) screen(text) else GlassesService.get()?.speakNow(text)
+                if (screen != null) {
+                    screen(text)
+                } else if (!prefs.getBool(Prefs.LISTEN_PAUSED, false)) {
+                    // Said "stop": the description stays silent too.
+                    GlassesService.get()?.speakNow(text)
+                }
             }
             brain.start()
         } catch (e: Throwable) {

@@ -55,6 +55,15 @@ class Prefs(context: Context) {
         const val TRIGGER_VOLUME = "trigger_volume"
         const val TRIGGER_SHAKE = "trigger_shake"
 
+        // Speaking commands ("where am I", "start walking")
+        const val VOICE_COMMANDS = "voice_commands"
+
+        // Camera torch, for a sighted helper and for a dark street
+        const val TORCH = "torch"
+
+        // The optional Google key is a helper's job, not the wearer's.
+        const val ADVANCED_OPEN = "advanced_open"
+
         // Destination
         const val DESTINATION = "destination"
         const val DEST_LAT = "dest_lat"

@@ -16,6 +16,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.util.Size
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
@@ -74,7 +75,11 @@ class CameraSafetyService : LifecycleService() {
     private lateinit var brain: SafetyBrain
     private val cameraExecutor = Executors.newSingleThreadExecutor()
     private var provider: ProcessCameraProvider? = null
+    private var camera: Camera? = null
     private val started = AtomicBoolean(false)
+
+    /** How many times the camera has been tried, so a busy camera retries. */
+    private var cameraTries = 0
 
     /** The screen listens here to show what the camera sees. */
     var seenListener: ((List<String>) -> Unit)? = null
@@ -90,6 +95,27 @@ class CameraSafetyService : LifecycleService() {
 
     /** True when the on-phone object model loaded and can see things. */
     fun eyeReady(): Boolean = runCatching { brain.eyeReady() }.getOrDefault(false)
+
+    /**
+     * What is in front of the wearer, in words, with rough metres. Used by the
+     * spoken command "what is in front of me" and by the button of the same
+     * name, so a sighted person standing next to the wearer gets the same
+     * answer the wearer hears.
+     */
+    fun describeAhead(): String = runCatching { brain.describeAhead() }
+        .getOrDefault("The camera is not ready yet.")
+
+    /** Turns the phone light on or off. Useful at night, and for sighted users. */
+    fun setTorch(on: Boolean): Boolean {
+        val current = camera ?: return false
+        return try {
+            current.cameraControl.enableTorch(on)
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "The flashlight could not be switched", e)
+            false
+        }
+    }
 
     private var previewSurface: Preview.SurfaceProvider? = null
     private var analysis: ImageAnalysis? = null
@@ -155,14 +181,38 @@ class CameraSafetyService : LifecycleService() {
         // camera runs but the app never finds it and waits forever.
         inst = this
         prefs = Prefs(this)
-        brain = SafetyBrain(this, prefs, output)
 
         createChannel()
-        goForeground()
-        brain.watcher = { labels -> seenListener?.invoke(labels) }
-        brain.marker = { marks -> marksListener?.invoke(marks) }
-        brain.start()
-        startCamera()
+
+        // Android kills a foreground service that never went to the
+        // foreground, and used to close the whole app here when the typed
+        // start was refused on Android 14. A plain start is tried instead.
+        if (!goForeground()) {
+            Log.w(TAG, "The camera service was not allowed to run")
+            stopSelf()
+            return
+        }
+
+        // Each piece can fail on its own phone; one of them failing must never
+        // take the whole app down while somebody is walking.
+        try {
+            brain = SafetyBrain(this, prefs, output)
+            brain.watcher = { labels -> seenListener?.invoke(labels) }
+            brain.marker = { marks -> marksListener?.invoke(marks) }
+            brain.start()
+        } catch (e: Throwable) {
+            Log.w(TAG, "The safety brain could not start", e)
+        }
+
+        try {
+            startCamera()
+        } catch (e: Throwable) {
+            Log.w(TAG, "The camera could not start", e)
+        }
+
+        if (prefs.getBool(Prefs.TORCH, false)) {
+            main.postDelayed({ setTorch(true) }, 2000L)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -213,21 +263,35 @@ class CameraSafetyService : LifecycleService() {
             .build()
     }
 
-    private fun goForeground() {
+    /**
+     * True once the service is really in the foreground.
+     *
+     * Three tries, from the most correct to the plainest. On Android 14 a
+     * typed start can be refused when the phone is locked or another app is in
+     * front; that used to close the app the moment the camera was opened.
+     */
+    private fun goForeground(): Boolean {
         val notification = buildNotification("Watching the road ahead")
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
                 startForeground(
                     NOTIF_ID,
                     notification,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
                 )
-            } else {
-                startForeground(NOTIF_ID, notification)
+                return true
+            } catch (e: Throwable) {
+                Log.w(TAG, "startForeground with the camera type was refused", e)
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "startForeground with the camera type failed", e)
-            runCatching { startForeground(NOTIF_ID, notification) }
+        }
+
+        return try {
+            startForeground(NOTIF_ID, notification)
+            true
+        } catch (e: Throwable) {
+            Log.w(TAG, "startForeground was refused", e)
+            false
         }
     }
 
@@ -255,27 +319,38 @@ class CameraSafetyService : LifecycleService() {
                     .build()
 
                 imageAnalysis.setAnalyzer(cameraExecutor) { proxy ->
-                    val bitmap = toBitmap(proxy)
-                    proxy.close()
-                    if (bitmap != null) {
-                        brain.onFrame(bitmap)
-                        bitmap.recycle()
+                    // A single bad frame must never stop the camera. Every
+                    // step in here used to be able to throw, and a throw on
+                    // this thread closes the whole app.
+                    try {
+                        val bitmap = toBitmap(proxy)
+                        try {
+                            if (bitmap != null && this::brain.isInitialized) {
+                                brain.onFrame(bitmap)
+                            }
+                        } finally {
+                            bitmap?.recycle()
+                        }
+                    } catch (e: Throwable) {
+                        Log.w(TAG, "A camera frame was dropped", e)
+                    } finally {
+                        runCatching { proxy.close() }
                     }
                 }
 
                 this@CameraSafetyService.analysis = imageAnalysis
                 val bound = bindUseCases()
                 if (bound) {
+                    cameraTries = 0
                     statusListener?.invoke("watching the road")
                     updateNotification("Watching the road ahead")
                     Log.i(TAG, "Camera bound, picture=$previewBound")
+                    if (prefs.getBool(Prefs.TORCH, false)) setTorch(true)
                 } else {
-                    statusListener?.invoke(
-                        "could not open the camera. Close other camera apps and open SafeStep again."
-                    )
-                    updateNotification("Camera could not start")
+                    retryCamera()
                 }
             } catch (e: Exception) {
+                retryCamera()
                 Log.w(TAG, "Camera could not start", e)
                 statusListener?.invoke(
                     "could not start. Close other camera apps and open SafeStep again."
@@ -306,7 +381,7 @@ class CameraSafetyService : LifecycleService() {
             if (surface != null) {
                 val preview = Preview.Builder().build()
                 preview.setSurfaceProvider(surface)
-                provider.bindToLifecycle(
+                camera = provider.bindToLifecycle(
                     this,
                     CameraSelector.DEFAULT_BACK_CAMERA,
                     preview,
@@ -314,7 +389,7 @@ class CameraSafetyService : LifecycleService() {
                 )
                 previewBound = true
             } else {
-                provider.bindToLifecycle(
+                camera = provider.bindToLifecycle(
                     this,
                     CameraSelector.DEFAULT_BACK_CAMERA,
                     analysis
@@ -323,7 +398,7 @@ class CameraSafetyService : LifecycleService() {
             }
             started.set(true)
             return true
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.w(TAG, "Could not add the live picture to the camera", e)
         }
 
@@ -331,18 +406,53 @@ class CameraSafetyService : LifecycleService() {
         previewBound = false
         return try {
             provider.unbindAll()
-            provider.bindToLifecycle(
+            camera = provider.bindToLifecycle(
                 this,
                 CameraSelector.DEFAULT_BACK_CAMERA,
                 analysis
             )
             started.set(true)
             true
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.w(TAG, "Could not bind the camera at all", e)
             started.set(false)
+            camera = null
             false
         }
+    }
+
+    /**
+     * The camera was busy — another app had it, or the phone was locked. Wait
+     * a moment and try again a few times, then say plainly that it did not
+     * work, instead of leaving a black rectangle and a closed app.
+     */
+    private fun retryCamera() {
+        cameraTries++
+        if (cameraTries > 4) {
+            started.set(false)
+            statusListener?.invoke(
+                "could not start. Close other camera apps and open SafeStep again."
+            )
+            updateNotification("Camera could not start")
+            return
+        }
+        statusListener?.invoke("starting the camera…")
+        main.postDelayed({
+            val ok = if (provider == null) {
+                runCatching { startCamera() }
+                false
+            } else {
+                runCatching { bindUseCases() }.getOrDefault(false)
+            }
+            if (ok) {
+                cameraTries = 0
+                statusListener?.invoke("watching the road")
+                updateNotification("Watching the road ahead")
+                if (prefs.getBool(Prefs.TORCH, false)) setTorch(true)
+            } else if (provider != null) {
+                retryCamera()
+            }
+        }, 1200L * cameraTries)
     }
 
     /** Called by the screen while it is visible. */

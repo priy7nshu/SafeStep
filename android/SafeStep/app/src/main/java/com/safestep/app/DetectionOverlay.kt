@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.util.AttributeSet
 import android.view.View
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * The boxes on the live picture: violet far away, amber near, red close.
@@ -43,6 +44,19 @@ class DetectionOverlay @JvmOverloads constructor(
         strokeWidth = dp(5.5f)
         color = HALO
         strokeJoin = Paint.Join.ROUND
+    }
+
+    // The words on each box: what it is, and about how far away. A sighted
+    // person reads them straight off the picture; a blind person hears the
+    // same numbers spoken by "what is in front of me".
+    private var labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = dp(12.5f)
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+    }
+    private var labelPaper = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#CC11101C")
+        style = Paint.Style.FILL
     }
 
     // Made once, not on every frame: parsing a colour string for every box on
@@ -117,6 +131,27 @@ class DetectionOverlay @JvmOverloads constructor(
             boxPaint.color = color
             canvas.drawRoundRect(left, top, right, bottom, dp(9f), dp(9f), boxPaint)
 
+            // Name and rough distance, in a dark label above the box.
+            val metres = mark.distanceM
+            val far = when {
+                metres < 0.9f -> "under 1 m"
+                metres < 10f -> "${metres.roundToInt()} m"
+                else -> "${metres.roundToInt()} m"
+            }
+            val text = "${mark.label} · ~$far"
+            val textWidth = labelPaint.measureText(text)
+
+            var labelX = left
+            var labelY = top - dp(7f)
+            if (labelY < dp(16f)) labelY = bottom + dp(15f)
+            if (labelX + textWidth + dp(9f) > w) labelX = (w - textWidth - dp(9f)).coerceAtLeast(0f)
+
+            canvas.drawRoundRect(
+                labelX, labelY - dp(12f),
+                labelX + textWidth + dp(9f), labelY + dp(4f),
+                dp(6f), dp(6f), labelPaper
+            )
+            canvas.drawText(text, labelX + dp(4f), labelY, labelPaint)
         }
     }
 }

@@ -69,10 +69,31 @@ part and the mounting are in [`docs/HARDWARE.md`](docs/HARDWARE.md).
 
 1. Open the `android/` folder in **Android Studio** (it sets up Gradle itself).
 2. Let it sync, then *Run* on a phone running Android 8.0 or newer.
-3. Grant camera, location and Bluetooth permissions.
+3. Grant camera, location, Bluetooth and microphone permissions (they are all
+   asked for once, together).
 4. Turn the glasses on, then in the app tap **Connect glasses**.
-5. Optional: paste a free Google AI Studio key in the app's settings to turn on
-   the extra cloud camera check. The app works without it.
+
+That is the whole setup. **No API key, no account and no sign-in are needed.**
+Vehicles, people, animals, walls and FootPilot all run on the phone. Only
+reading traffic-light colours uses an optional free Google key, and adding it
+is a helper's job: it is folded away under *Advanced setup* on the SafeStep
+page, so the wearer never meets it.
+
+### Talking to the app
+
+Everything important can be done by voice while the screen is open:
+
+| Say | It does |
+|---|---|
+| "Where am I" | the street and area from OpenStreetMap, and the GPS accuracy |
+| "What is in front of me" | every object the camera sees, with rough metres |
+| "Where should I go" | the chosen place, how far it is, and the next turn |
+| "Start walking" / "Stop walking" | FootPilot on and off |
+| "Take me to the market" | finds the place and sets it as the destination |
+| "Camera on" / "Camera off", "Flashlight" | the camera and the phone torch |
+| "Battery" | the phone battery, spoken |
+| "Safe step off" | silence, in one step, with one tap and no second question |
+| "Help" | the whole list again |
 
 ### 3. Build an APK by hand (no Android Studio)
 

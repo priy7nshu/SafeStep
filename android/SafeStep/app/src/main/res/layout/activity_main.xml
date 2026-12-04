@@ -285,6 +285,46 @@
                         </LinearLayout>
                     </LinearLayout>
 
+                    <!-- Talk to it. The one control that needs no looking. -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:background="@drawable/bg_card"
+                        android:orientation="vertical"
+                        android:padding="18dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="SAY A COMMAND"
+                            android:textColor="#FF6C4BE0"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/micButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:background="@drawable/bg_connect"
+                            android:contentDescription="Tap, then speak your command"
+                            android:minHeight="80dp"
+                            android:text="🎤  TAP, THEN SPEAK"
+                            android:textColor="#FFFFFFFF"
+                            android:textSize="18sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/voiceStatus"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="Where am I · what is in front of me · where should I go · start walking · safe step off"
+                            android:textColor="#FF6E6790"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+
                     <!-- Voice card -->
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -395,6 +435,17 @@
                             android:layout_height="wrap_content"
                             android:minHeight="58dp"
                             android:text="Shake the phone four times"
+                            android:textColor="#FF241C3B"
+                            android:textSize="15sp"
+                            android:thumbTint="#FF6C4BE0"
+                            android:trackTint="#666C4BE0" />
+
+                        <Switch
+                            android:id="@+id/swVoiceCommands"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="58dp"
+                            android:text="Listen for my commands"
                             android:textColor="#FF241C3B"
                             android:textSize="15sp"
                             android:thumbTint="#FF6C4BE0"
@@ -546,7 +597,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="Green = far away · amber = getting close, a quiet double tap · red = very close, the full pattern. If the AI is unsure it says so instead of guessing."
+                        android:text="Each box shows what it is and about how far away. Green = far · amber = getting close, a quiet double tap · red = very close, the full pattern. Tap “What is in front of me?” to hear the same thing."
                         android:textColor="#FF8B84A0"
                         android:textSize="12sp" />
 
@@ -558,7 +609,20 @@
                         android:layout_marginTop="8dp"
                         android:background="@drawable/bg_btn_soft"
                         android:minHeight="56dp"
-                        android:text="Add the free Google key"
+                        android:text="Traffic lights (helper setup)"
+                        android:textAllCaps="false"
+                        android:textColor="#FF241C3B"
+                        android:textSize="15sp" />
+
+                    <!-- Say what is ahead, out loud: the camera's distances -->
+                    <Button
+                        android:id="@+id/describeButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_btn_soft"
+                        android:minHeight="56dp"
+                        android:text="🔊  What is in front of me?"
                         android:textAllCaps="false"
                         android:textColor="#FF241C3B"
                         android:textSize="15sp" />
@@ -591,6 +655,17 @@
                             android:layout_height="wrap_content"
                             android:minHeight="64dp"
                             android:text="Traffic lights and walls (uses internet)"
+                            android:textColor="#FF241C3B"
+                            android:textSize="16sp"
+                            android:thumbTint="#FF6C4BE0"
+                            android:trackTint="#666C4BE0" />
+
+                        <Switch
+                            android:id="@+id/swTorch"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="64dp"
+                            android:text="Flashlight (for dark streets)"
                             android:textColor="#FF241C3B"
                             android:textSize="16sp"
                             android:thumbTint="#FF6C4BE0"
@@ -684,19 +759,34 @@
                             android:trackTint="#666C4BE0" />
                     </LinearLayout>
 
+                    <!-- A helper's job, not the wearer's: hidden by default -->
+                    <Button
+                        android:id="@+id/advancedButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_btn_ghost"
+                        android:minHeight="54dp"
+                        android:text="Advanced setup (for a helper)"
+                        android:textAllCaps="false"
+                        android:textColor="#FF4A2FA8"
+                        android:textSize="14sp" />
+
                     <!-- Plain words, no jargon -->
                     <LinearLayout
+                        android:id="@+id/keyCard"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
                         android:background="@drawable/bg_soft_card"
                         android:orientation="vertical"
-                        android:padding="18dp">
+                        android:padding="18dp"
+                        android:visibility="gone">
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Traffic lights and potholes (optional)"
+                            android:text="For a helper, not the wearer"
                             android:textColor="#FF4A2FA8"
                             android:textSize="16sp"
                             android:textStyle="bold" />
@@ -705,7 +795,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Vehicles, people and animals already work by themselves, with no key and no internet.\n\nReading light colours, potholes, walls and steps needs a free key from Google. It costs nothing, and it is only needed for those. Leave it empty and everything else still works."
+                            android:text="Vehicles, people, animals and walls already work by themselves, with no key, no account and no internet.\n\nOnly reading traffic-light colours needs a free Google key, and that is a helper's job, not the wearer's. Leave it empty and everything else keeps working."
                             android:textColor="#FF3B3355"
                             android:textSize="13sp" />
 

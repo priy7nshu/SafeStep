@@ -20,6 +20,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import kotlin.math.sqrt
 
@@ -45,6 +46,26 @@ class GlassesService : Service(), SafeStepBle.Listener {
         private var inst: GlassesService? = null
 
         fun get(): GlassesService? = inst
+
+        // ---- four shakes ----
+        /** Over this much gravity, a shake has started (about two and a half g). */
+        private const val SHAKE_ON = 2.45f
+
+        /**
+         * Back under this, and the shake is over. The gap between the two
+         * lines is what lets four separate shakes be counted, instead of one
+         * flick of the wrist counting as four.
+         */
+        private const val SHAKE_OFF = 1.30f
+
+        /** Two rises closer together than this are the same shake. */
+        private const val SHAKE_GAP_MS = 180L
+
+        /** All four shakes have to happen inside this much time. */
+        private const val SHAKE_WINDOW_MS = 5000L
+
+        /** How many shakes open the app. */
+        private const val SHAKES_NEEDED = 4
 
         /**
          * Android 14 only lets a location foreground service run when the app
@@ -98,6 +119,12 @@ class GlassesService : Service(), SafeStepBle.Listener {
     var mapPointListener: ((Double, Double, String) -> Unit)? = null
 
     /**
+     * Told when the app starts and stops talking, so the microphone on the
+     * screen can rest while the app speaks.
+     */
+    var speakingListener: ((Boolean) -> Unit)? = null
+
+    /**
      * Sound is only allowed after the user has connected the glasses once.
      * Downloading and opening the app must stay completely silent.
      */
@@ -112,7 +139,10 @@ class GlassesService : Service(), SafeStepBle.Listener {
     private var sensorManager: SensorManager? = null
     private var shakeAccel: Sensor? = null
     private var shakeHits = 0
-    private var shakeWindowStart = 0L
+    private var firstShakeAt = 0L
+    private var lastShakeAt = 0L
+    private var shaking = false
+    private var lastBatteryPercent = -1
 
     // ---------------------------------------------------------
     //  Lifecycle
@@ -124,6 +154,9 @@ class GlassesService : Service(), SafeStepBle.Listener {
         prefs = Prefs(this)
         voice = Voice(this)
         voice.enabled = prefs.getBool(Prefs.VOICE_MASTER, true)
+        voice.onSpeakingChanged = { speaking ->
+            main.post { speakingListener?.invoke(speaking) }
+        }
 
         ble = SafeStepBle(applicationContext)
         ble.listener = this
@@ -278,6 +311,31 @@ class GlassesService : Service(), SafeStepBle.Listener {
     fun stopNavigation() = footPilot.stop()
 
     fun whereAmI() = footPilot.whereAmI()
+
+    /** "Where should I go?": the place chosen, and how far it still is. */
+    fun whereShouldIGo() = footPilot.whereShouldIGo()
+
+    /** The phone battery, in words, for the voice command "battery". */
+    fun batteryText(): String = if (lastBatteryPercent in 1..100) {
+        "The phone battery is at $lastBatteryPercent percent."
+    } else {
+        "I cannot read the phone battery yet."
+    }
+
+    /**
+     * The whole system on or off, in one step and one sentence. No second
+     * question: the wearer asked, so it is done.
+     */
+    fun setMaster(on: Boolean) {
+        prefs.setBool(Prefs.SAFESTEP_ON, on)
+        if (on) {
+            setStatus("SafeStep is on.")
+        } else {
+            // Cut the speech first: "off" must be quiet, immediately.
+            voice.stop()
+            setStatus("SafeStep is off. Nothing will buzz.")
+        }
+    }
 
     // ---------------------------------------------------------
     //  Camera safety (used by CameraSafetyService)
@@ -434,6 +492,7 @@ class GlassesService : Service(), SafeStepBle.Listener {
     }
 
     private fun onBatteryLevel(percent: Int) {
+        lastBatteryPercent = percent
         val threshold = when {
             percent <= 5 -> 5
             percent <= 10 -> 10
@@ -462,6 +521,9 @@ class GlassesService : Service(), SafeStepBle.Listener {
     private fun startShakeWatch() {
         // On by default, so four shakes work without setting anything up.
         if (!prefs.getBool(Prefs.TRIGGER_SHAKE, true)) return
+        shakeHits = 0
+        firstShakeAt = 0L
+        shaking = false
         val sm = getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return
         val accel = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
         sensorManager = sm
@@ -480,37 +542,65 @@ class GlassesService : Service(), SafeStepBle.Listener {
         startShakeWatch()
     }
 
+    /**
+     * Four shakes, counted properly.
+     *
+     * The old version counted every sensor sample that was over the line. One
+     * shake is dozens of such samples, so four shakes were counted in a single
+     * flick of the wrist, and a phone in a walking pocket opened the app by
+     * itself. A shake is now one trip OVER the line and back UNDER it, with a
+     * gap between shakes so the wobble at the end of one does not count as the
+     * next.
+     */
     private val shakeListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
             val x = event.values[0]
             val y = event.values[1]
             val z = event.values[2]
             val g = sqrt(x * x + y * y + z * z) / SensorManager.GRAVITY_EARTH
-            if (g < 1.95f) return
+            val now = SystemClock.elapsedRealtime()
 
-            val now = System.currentTimeMillis()
-            if (now - shakeWindowStart > 3000L) {
-                shakeWindowStart = now
-                shakeHits = 0
-            }
-            shakeHits++
-            if (shakeHits >= 4) {
-                shakeHits = 0
-                shakeWindowStart = 0L
-                if (prefs.getBool(Prefs.TRIGGER_SHAKE, true)) {
-                    openApp()
-                    // If the app is already on screen, this still does
-                    // something useful: it looks for the glasses.
-                    if (!ble.isReady()) connect()
+            if (!shaking) {
+                if (g < SHAKE_ON) return
+                shaking = true
+
+                // Still the same shake, rocking back over the line.
+                if (now - lastShakeAt < SHAKE_GAP_MS) return
+                lastShakeAt = now
+
+                if (firstShakeAt == 0L || now - firstShakeAt > SHAKE_WINDOW_MS) {
+                    firstShakeAt = now
+                    shakeHits = 0
                 }
+                shakeHits++
+
+                if (shakeHits >= SHAKES_NEEDED) {
+                    shakeHits = 0
+                    firstShakeAt = 0L
+                    lastShakeAt = now
+                    if (prefs.getBool(Prefs.TRIGGER_SHAKE, true)) onFourShakes()
+                }
+                return
             }
+
+            // Back below the line: the shake is finished, and the next rise
+            // counts as a new one.
+            if (g <= SHAKE_OFF) shaking = false
         }
 
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
     }
 
+    private fun onFourShakes() {
+        openApp()
+        // If the app is already on screen, this still does something useful:
+        // it looks for the glasses.
+        if (!ble.isReady()) connect()
+    }
+
     private fun openApp() {
         val intent = Intent(this, MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_FROM_TRIGGER, true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         runCatching { startActivity(intent) }
     }

@@ -1,0 +1,282 @@
+package com.safestep.app
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.util.Log
+
+/**
+ * The ears of the app.
+ *
+ * Listens, on the phone, and hands every heard phrase to [onPhrase]. It is
+ * what makes SafeStep usable without looking: say "where am I", "where should
+ * I go", "start walking", "safe step off" or "what is in front of me".
+ *
+ * A few things this class takes care of, because Android's speech recogniser
+ * is fussy:
+ *  - one fresh recogniser per listen (a reused one goes deaf after an error);
+ *  - it never listens while the app is speaking, or it hears itself;
+ *  - it keeps coming back after "no match" and silence, but stops politely
+ *    when the microphone permission is refused.
+ */
+class VoiceCommands(
+    private val context: Context,
+    private val onPhrase: (String) -> Boolean,
+    private val onState: (String) -> Unit
+) {
+
+    private val main = Handler(Looper.getMainLooper())
+    private var recognizer: SpeechRecognizer? = null
+    private var listening = false
+    private var wantListening = false
+
+    /** True while the app is speaking, so the microphone stays shut. */
+    @Volatile
+    private var resting = false
+
+    /** Some phones refuse a language tag; retry once without one. */
+    private var useLanguageTag = true
+
+    private val restart = Runnable { begin() }
+
+    fun isAvailable(): Boolean = try {
+        SpeechRecognizer.isRecognitionAvailable(context)
+    } catch (e: Exception) {
+        false
+    }
+
+    fun isListening(): Boolean = wantListening
+
+    /** Start listening, and keep listening until [stop]. */
+    fun start() {
+        wantListening = true
+        restartSoon(120L)
+    }
+
+    /** Quiet until [start] is called again. */
+    fun stop() {
+        wantListening = false
+        main.removeCallbacks(restart)
+        endRecognizer()
+        onState("Voice is off")
+    }
+
+    /** The app started talking: close the ears for a moment. */
+    fun pause() {
+        resting = true
+        main.removeCallbacks(restart)
+        cancelListening()
+    }
+
+    /** The app finished talking: listen again. */
+    fun resume() {
+        resting = false
+        if (wantListening) restartSoon(420L)
+    }
+
+    /** "Talk to me now": used by the big microphone button. */
+    fun listenNow() {
+        wantListening = true
+        resting = false
+        main.removeCallbacks(restart)
+        cancelListening()
+        restartSoon(120L)
+    }
+
+    private fun restartSoon(delay: Long) {
+        if (!wantListening || resting) return
+        main.removeCallbacks(restart)
+        main.postDelayed(restart, delay)
+    }
+
+    private fun hasPermission(): Boolean =
+        context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun begin() {
+        if (!wantListening || resting) return
+        if (listening) return
+
+        if (!hasPermission()) {
+            wantListening = false
+            onState("Microphone permission is needed for voice commands")
+            return
+        }
+        if (!isAvailable()) {
+            wantListening = false
+            onState("Voice commands are not available on this phone")
+            return
+        }
+
+        // A fresh engine every time: a recogniser that has just reported an
+        // error often never hears anything again.
+        endRecognizer()
+
+        val engine = try {
+            SpeechRecognizer.createSpeechRecognizer(context)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not create the recogniser", e)
+            null
+        } ?: run {
+            restartSoon(2000L)
+            return
+        }
+
+        recognizer = engine
+        engine.setRecognitionListener(listener)
+
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+            )
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+            // Do not sit waiting for a pause that never comes in a busy street.
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 700L)
+            if (useLanguageTag) {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, LANGUAGE)
+            }
+        }
+
+        listening = true
+        try {
+            engine.startListening(intent)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not start listening", e)
+            listening = false
+            restartSoon(1500L)
+        }
+    }
+
+    /** Stop the current listen without ending the session. */
+    private fun cancelListening() {
+        val engine = recognizer ?: return
+        listening = false
+        runCatching { engine.cancel() }
+        endRecognizer()
+    }
+
+    private fun endRecognizer() {
+        val engine = recognizer ?: return
+        recognizer = null
+        listening = false
+        runCatching { engine.setRecognitionListener(null) }
+        runCatching { engine.destroy() }
+    }
+
+    private fun heard(text: String): Boolean {
+        val phrase = text.trim()
+        if (phrase.isBlank()) return false
+        return try {
+            onPhrase(phrase)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not handle a spoken command", e)
+            false
+        }
+    }
+
+    private val listener = object : RecognitionListener {
+        override fun onReadyForSpeech(params: Bundle?) {
+            onState("Listening")
+        }
+
+        override fun onBeginningOfSpeech() {
+            onState("Hearing you…")
+        }
+
+        override fun onRmsChanged(rmsdB: Float) {}
+
+        override fun onBufferReceived(buffer: ByteArray?) {}
+
+        override fun onEndOfSpeech() {
+            listening = false
+        }
+
+        override fun onError(error: Int) {
+            listening = false
+            when (error) {
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
+                    wantListening = false
+                    onState("Microphone permission is needed for voice commands")
+                    endRecognizer()
+                }
+
+                SpeechRecognizer.ERROR_CLIENT,
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
+                    endRecognizer()
+                    restartSoon(1500L)
+                }
+
+                // No speech, or speech that was not understood: just listen
+                // again. This is the normal case in a noisy street.
+                SpeechRecognizer.ERROR_NO_MATCH,
+                SpeechRecognizer.ERROR_SPEECH_TIMEOUT,
+                SpeechRecognizer.ERROR_AUDIO,
+                SpeechRecognizer.ERROR_NETWORK,
+                SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
+                SpeechRecognizer.ERROR_SERVER -> {
+                    endRecognizer()
+                    restartSoon(400L)
+                }
+
+                // 12 and 13: the phone will not take "en-IN". Try once with
+                // no language at all, which lets the phone pick its own.
+                12, 13 -> {
+                    useLanguageTag = false
+                    endRecognizer()
+                    restartSoon(400L)
+                }
+
+                else -> {
+                    endRecognizer()
+                    restartSoon(900L)
+                }
+            }
+        }
+
+        override fun onResults(results: Bundle?) {
+            listening = false
+            val heardList = results
+                ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                .orEmpty()
+
+            var handled = false
+            for (candidate in heardList) {
+                if (heard(candidate)) {
+                    handled = true
+                    break
+                }
+            }
+            unrelated = !handled
+            endRecognizer()
+            // A short breath after answering, then the ears open again.
+            restartSoon(if (handled) 1200L else 350L)
+        }
+
+        override fun onPartialResults(partialResults: Bundle?) {}
+
+        override fun onEvent(eventType: Int, params: Bundle?) {}
+    }
+
+    /** True when the last thing heard was not a command. */
+    @Volatile
+    var unrelated: Boolean = false
+        private set
+
+    companion object {
+        private const val TAG = "SafeStepEars"
+
+        /** Indian English, with "metres" and "signal" said the local way. */
+        const val LANGUAGE = "en-IN"
+    }
+}

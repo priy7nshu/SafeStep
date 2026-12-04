@@ -51,6 +51,7 @@ class KeyTriggerService : AccessibilityService() {
     private fun openApp() {
         GlassesService.start(this)
         val intent = Intent(this, MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_FROM_TRIGGER, true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         runCatching { startActivity(intent) }
     }

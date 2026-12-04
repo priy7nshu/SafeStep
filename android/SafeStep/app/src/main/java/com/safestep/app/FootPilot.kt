@@ -235,6 +235,58 @@ class FootPilot(
         }.start()
     }
 
+    /**
+     * "Where should I go?" — the place that was chosen, how far it still is,
+     * and, if a walk is running, what comes next. One sentence, spoken.
+     */
+    fun whereShouldIGo() {
+        if (!hasDestination()) {
+            cb.navStatus("No place chosen yet")
+            cb.navSayNow(
+                "No place is chosen yet. Tap the map, or say, take me to, and then " +
+                    "the name of the place."
+            )
+            return
+        }
+
+        val here = lastFix ?: currentLocation()
+        if (here == null) {
+            cb.navStatus("No GPS yet. Go outdoors and try again")
+            cb.navSayNow("I cannot find where you are yet. Go outdoors and try again.")
+            return
+        }
+
+        if (destLat == 0.0 && destLng == 0.0) {
+            cb.navSayNow(
+                "Your place is $destination, but I do not have it on the map yet. " +
+                    "Say it again, or tap the map."
+            )
+            return
+        }
+
+        val d = FloatArray(1)
+        Location.distanceBetween(here.latitude, here.longitude, destLat, destLng, d)
+        val metres = d[0].roundToInt()
+        val distanceText = if (metres >= 1000) {
+            "about ${String.format("%.1f", metres / 1000f)} kilometres"
+        } else {
+            "$metres metres"
+        }
+
+        var next = ""
+        if (navigating && stepIndex < steps.size) {
+            val target = steps[stepIndex]
+            val t = FloatArray(1)
+            Location.distanceBetween(
+                here.latitude, here.longitude, target.endLat, target.endLng, t
+            )
+            next = " First, ${target.instruction.lowercase()} in ${t[0].roundToInt()} metres."
+        }
+
+        cb.navStatus("$distanceText to $destination")
+        cb.navSayNow("$destination is $distanceText from here.$next")
+    }
+
     /** The street or area name for a point, free from OpenStreetMap. */
     private fun reverseGeocode(lat: Double, lng: Double): String? {
         return try {

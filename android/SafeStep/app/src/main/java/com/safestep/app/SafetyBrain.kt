@@ -16,6 +16,7 @@ import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.atan
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlin.math.tan
 
@@ -181,6 +182,7 @@ class SafetyBrain(
 
     private var lastMarkAt = 0L
     private var lastMarksAt = 0L
+    @Volatile
     private var lastMarks: List<SeenMark> = emptyList()
 
     /** Boxes the Google eye drew (walls, steps, potholes) and when it drew them. */
@@ -509,12 +511,11 @@ class SafetyBrain(
         // one that can see a plain wall, and walls are what the wearer misses.
         if (now - lastCloudAt < 800) return
 
-        if (prefs.getString(Prefs.GEMINI_KEY, "").isBlank()) {
-            if (allow("cloud-nokey", now, 120000)) {
-                setStatus("Camera: lights and potholes are off until the free key is added")
-            }
-            return
-        }
+        // No key means no internet eye, and that is the normal, working case:
+        // vehicles, people, animals and walls all come from the phone itself.
+        // Nothing is nagged about, because a blind wearer neither can nor
+        // should add a key.
+        if (prefs.getString(Prefs.GEMINI_KEY, "").isBlank()) return
 
         lastCloudAt = now
         cloudBusy = true
@@ -965,6 +966,36 @@ class SafetyBrain(
     //  Helpers
     // ---------------------------------------------------------
     private val main = Handler(Looper.getMainLooper())
+
+    /**
+     * What is in front of the wearer right now, in words, with rough metres.
+     *
+     * Used by "what is in front of me" — by voice, by the button of the same
+     * name, and by a sighted person checking the app makes sense. The numbers
+     * are the same camera estimate the boxes use, spoken to the nearest metre.
+     */
+    fun describeAhead(): String {
+        if (!detectorReady) return "The object detector did not load."
+        val marks = lastMarks
+        if (marks.isEmpty()) {
+            return if (SystemClock.elapsedRealtime() - lastMarksAt < 3000L) {
+                "Nothing is in front of you right now."
+            } else {
+                "Nothing has been seen yet. Point the camera ahead."
+            }
+        }
+        val parts = marks.take(4).map { mark ->
+            val metres = mark.distanceM
+            when {
+                metres < 0.9f -> "${mark.label}, very close"
+                metres < 2f -> "${mark.label}, about one metre"
+                else -> "${mark.label}, about ${metres.roundToInt()} metres"
+            }
+        }
+        val where = if (marks.size == 1) "is" else "are"
+        return "In front of you: ${parts.joinToString(", ")}. " +
+            "${marks.size} thing${if (marks.size == 1) "" else "s"} $where close."
+    }
 
     /** True at most once per [gapMs] for the same [key]. */
     private fun allow(key: String, now: Long, gapMs: Long): Boolean = synchronized(lock) {

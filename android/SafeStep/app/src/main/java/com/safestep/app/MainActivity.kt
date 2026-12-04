@@ -33,6 +33,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.camera.view.PreviewView
 import org.json.JSONObject
+import java.util.Locale
 
 /**
  * The SafeStep screen.
@@ -68,6 +69,7 @@ class MainActivity : Activity() {
     private lateinit var destinationText: TextView
     private lateinit var geminiField: EditText
     private lateinit var shortcutStatus: TextView
+    private lateinit var voiceStatus: TextView
 
     private lateinit var navHome: View
     private lateinit var navSafe: View
@@ -85,12 +87,20 @@ class MainActivity : Activity() {
     private var previewPolls = 0
     private var previewPolling = false
     private var askedBackgroundLocation = false
+
+    /** True while this screen is really in front of the wearer. */
+    private var resumed = false
     private var mapLoaded = false
     private var mapAskedForFix = false
     private var mapFixListener: LocationListener? = null
     private var lastVolUpAt = 0L
     private var lastVolDownAt = 0L
-    private var revertingMaster = false
+
+    /** The ears: spoken commands, while this screen is open. */
+    private var voiceCommands: VoiceCommands? = null
+
+    /** Used only when the glasses service (which owns the usual voice) is off. */
+    private var fallbackVoice: Voice? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -116,6 +126,7 @@ class MainActivity : Activity() {
         destinationText = findViewById(R.id.destinationText)
         geminiField = findViewById(R.id.geminiField)
         shortcutStatus = findViewById(R.id.shortcutStatus)
+        voiceStatus = findViewById(R.id.voiceStatus)
 
         // The plain surface view is what leaves a black rectangle behind a
         // scrolling page on many phones; the texture version always paints.
@@ -146,6 +157,19 @@ class MainActivity : Activity() {
 
         geminiField.setText(prefs.getString(Prefs.GEMINI_KEY, ""))
 
+        // The ears. Listening starts when the screen is in front of the
+        // wearer and stops when it is not, so the app never holds the
+        // microphone open in a pocket.
+        voiceCommands = VoiceCommands(
+            context = this,
+            onPhrase = { phrase -> handleVoicePhrase(phrase) },
+            onState = { state ->
+                runOnUiThread {
+                    if (::voiceStatus.isInitialized) voiceStatus.text = state
+                }
+            }
+        )
+
         loadSwitches()
         wireNavigation()
         wireButtons()
@@ -155,7 +179,13 @@ class MainActivity : Activity() {
         showFocusOverlay()
 
         // The master slide is remembered, and it really silences everything.
-        applySafetyState(prefs.getBool(Prefs.SAFESTEP_ON, true))
+        // Quiet on start: opening the app must not shout.
+        applySafetyState(prefs.getBool(Prefs.SAFESTEP_ON, true), quiet = true)
+
+        // Opened by four shakes or the volume pair: say hello and listen.
+        if (intent?.getBooleanExtra(EXTRA_FROM_TRIGGER, false) == true) {
+            main.postDelayed({ greetFromShortcut() }, 1200L)
+        }
 
         GlassesService.start(this)
 
@@ -169,14 +199,18 @@ class MainActivity : Activity() {
         hideFocusOverlay()
         attachTries = 0
         attachService()
+        greetFromShortcut()
     }
 
     override fun onResume() {
         super.onResume()
+        resumed = true
         attachTries = 0
         cameraTries = 0
         attachService()
         ensurePermissions()
+        val listening = prefs.getBool(Prefs.VOICE_COMMANDS, true)
+        if (listening) voiceCommands?.start() else voiceCommands?.stop()
         if (GlassesService.canRun(this)) GlassesService.start(this)
         attachCamera()
         updateShortcutStatus()
@@ -188,6 +222,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        resumed = false
         val s = GlassesService.get()
         s?.statusListener = null
         s?.connectedListener = null
@@ -204,11 +239,15 @@ class MainActivity : Activity() {
         }
         stopMapFix()
         if (mapLoaded) mapView.onPause()
+        // The ears close with the screen: no microphone in a pocket.
+        voiceCommands?.stop()
     }
 
     override fun onDestroy() {
         super.onDestroy()
         main.removeCallbacksAndMessages(null)
+        voiceCommands?.stop()
+        runCatching { fallbackVoice?.shutdown() }
     }
 
     // ---------------------------------------------------------
@@ -313,6 +352,12 @@ class MainActivity : Activity() {
             }
         }
 
+        // The app speaking and the app listening never overlap, or the
+        // microphone hears SafeStep's own voice.
+        service.speakingListener = { speaking ->
+            if (speaking) voiceCommands?.pause() else voiceCommands?.resume()
+        }
+
         updateConnectState(service.isConnected())
         val saved = service.savedDestination()
         if (saved.isNotBlank()) destinationText.text = saved
@@ -361,9 +406,13 @@ class MainActivity : Activity() {
     private fun onShortcutPressed() {
         hideFocusOverlay()
         val service = svc()
-        if (service != null && service.isConnected()) {
+        if (service != null) {
+            // The wearer asked for something with the buttons: answer, even
+            // before the glasses are connected.
             showPage(2)
             service.whereAmI()
+            if (!service.isConnected()) service.connect()
+            voiceCommands?.listenNow()
             return
         }
         homeStatus.text = "Looking for the glasses…"
@@ -373,7 +422,8 @@ class MainActivity : Activity() {
         main.postDelayed({
             attachService()
             svc()?.connect()
-        }, 500L)
+            greetFromShortcut()
+        }, 700L)
     }
 
     // ---------------------------------------------------------
@@ -545,6 +595,8 @@ class MainActivity : Activity() {
         setSwitch(R.id.swNavDistance, prefs.getBool(Prefs.VOICE_DISTANCE, false))
         setSwitch(R.id.swTriggerVolume, prefs.getBool(Prefs.TRIGGER_VOLUME, true))
         setSwitch(R.id.swTriggerShake, prefs.getBool(Prefs.TRIGGER_SHAKE, true))
+        setSwitch(R.id.swVoiceCommands, prefs.getBool(Prefs.VOICE_COMMANDS, true))
+        setSwitch(R.id.swTorch, prefs.getBool(Prefs.TORCH, false))
         loadingSwitches = false
     }
 
@@ -619,11 +671,12 @@ class MainActivity : Activity() {
         bindSwitch(R.id.swSmartLearn, Prefs.SMART_LEARN)
         bindSwitch(R.id.swTriggerVolume, Prefs.TRIGGER_VOLUME)
 
-        // The whole system, in one slide. Turning it off asks first, the same
-        // way disconnecting the glasses does.
+        // The whole system, in one slide, in one tap. This is a safety
+        // control: the wearer asked for it, so there is no second question to
+        // answer while standing at a kerb.
         findViewById<Switch>(R.id.swSafeStepOn).setOnCheckedChangeListener { _, checked ->
-            if (loadingSwitches || revertingMaster) return@setOnCheckedChangeListener
-            if (checked) applySafetyState(true) else askBeforeTurningOff()
+            if (loadingSwitches) return@setOnCheckedChangeListener
+            applySafetyState(checked)
         }
 
         // Vibration master reaches both safety and navigation.
@@ -636,19 +689,7 @@ class MainActivity : Activity() {
         // The camera is a separate service; turning it off really stops it.
         findViewById<Switch>(R.id.swCameraOn).setOnCheckedChangeListener { _, checked ->
             if (loadingSwitches) return@setOnCheckedChangeListener
-            prefs.setBool(Prefs.CAMERA_ON, checked)
-            if (checked) {
-                attachCamera()
-            } else {
-                CameraSafetyService.stop(this)
-                previewAttached = false
-                cameraPreview.visibility = View.GONE
-                cameraPlaceholder.visibility = View.VISIBLE
-                cameraPlaceholder.text = "📷\n\nCamera is paused.\nTurn it on below."
-                cameraStatus.text = "Camera is off."
-                cameraOverlay.clear()
-                seenChips.visibility = View.GONE
-            }
+            applyCameraSwitch(checked)
         }
 
         findViewById<Switch>(R.id.swVoiceMaster).setOnCheckedChangeListener { _, checked ->
@@ -663,6 +704,41 @@ class MainActivity : Activity() {
 
         findViewById<Switch>(R.id.swNavDistance).setOnCheckedChangeListener { _, checked ->
             prefs.setBool(Prefs.VOICE_DISTANCE, checked)
+        }
+
+        // ---- the ears ----
+        findViewById<Button>(R.id.micButton).setOnClickListener {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
+            } else {
+                voiceCommands?.listenNow()
+                speak("Listening. Say, where am I.")
+            }
+        }
+        findViewById<Button>(R.id.describeButton).setOnClickListener {
+            speak(describeAhead())
+        }
+        findViewById<Switch>(R.id.swVoiceCommands).setOnCheckedChangeListener { _, checked ->
+            prefs.setBool(Prefs.VOICE_COMMANDS, checked)
+            if (checked) voiceCommands?.start() else voiceCommands?.stop()
+        }
+        findViewById<Switch>(R.id.swTorch).setOnCheckedChangeListener { _, checked ->
+            if (loadingSwitches) return@setOnCheckedChangeListener
+            prefs.setBool(Prefs.TORCH, checked)
+            CameraSafetyService.get()?.setTorch(checked)
+        }
+
+        // The Google key is a helper's job. It stays folded away unless the
+        // helper asks for it, so nobody has to meet an "API key" on setup.
+        val keyCard = findViewById<View>(R.id.keyCard)
+        keyCard.visibility =
+            if (prefs.getBool(Prefs.ADVANCED_OPEN, false)) View.VISIBLE else View.GONE
+        findViewById<Button>(R.id.advancedButton).setOnClickListener {
+            val open = keyCard.visibility != View.VISIBLE
+            keyCard.visibility = if (open) View.VISIBLE else View.GONE
+            prefs.setBool(Prefs.ADVANCED_OPEN, open)
         }
     }
 
@@ -693,16 +769,14 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * One tap disconnects. There is no second question: the person who
+     * pressed the button already told the app what they wanted.
+     */
     private fun confirmDisconnect() {
-        AlertDialog.Builder(this)
-            .setTitle("Disconnect the glasses?")
-            .setMessage("SafeStep will stop warning you until you connect again.")
-            .setPositiveButton("Disconnect") { _, _ ->
-                svc()?.disconnectGlasses()
-                updateConnectState(false)
-            }
-            .setNegativeButton("Cancel") { _, _ -> }
-            .show()
+        svc()?.disconnectGlasses()
+        updateConnectState(false)
+        speak("Glasses disconnected.")
     }
 
     // ---------------------------------------------------------
@@ -713,34 +787,276 @@ class MainActivity : Activity() {
      * everything stops at once — camera analysis, buzzes and voice warnings —
      * so the wearer gets silence without hunting through the settings.
      */
-    /** Off is a big step, so it is asked for in two taps, like disconnecting. */
-    private fun askBeforeTurningOff() {
-        AlertDialog.Builder(this)
-            .setTitle("Turn SafeStep off?")
-            .setMessage(
-                "The camera stops, and nothing buzzes or speaks until you turn it " +
-                    "back on.\n\nFootPilot keeps working if you start a walk."
-            )
-            .setPositiveButton("Turn it off") { _, _ -> applySafetyState(false) }
-            .setNegativeButton("Keep it on") { _, _ -> revertMasterSwitch() }
-            .setOnCancelListener { revertMasterSwitch() }
-            .show()
-    }
-
-    private fun revertMasterSwitch() {
-        revertingMaster = true
-        findViewById<Switch>(R.id.swSafeStepOn).isChecked = true
-        revertingMaster = false
-    }
-
-    private fun applySafetyState(on: Boolean) {
+    /**
+     * The whole system on or off — one switch, one tap, no second question.
+     * It also says what it did, so the wearer knows without looking.
+     */
+    private fun applySafetyState(on: Boolean, quiet: Boolean = false) {
         prefs.setBool(Prefs.SAFESTEP_ON, on)
+        loadingSwitches = true
         findViewById<Switch>(R.id.swSafeStepOn).isChecked = on
+        loadingSwitches = false
         findViewById<TextView>(R.id.masterStateText).text =
             if (on) "On — watching and buzzing" else "Off — nothing will buzz"
 
         if (on) {
             statusText.text = "SafeStep is on."
+            cameraTries = 0
+            // Android only lets a camera service start from a screen the
+            // wearer can actually see, so the camera is opened on resume.
+            if (resumed) attachCamera()
+        } else {
+            CameraSafetyService.stop(this)
+            previewAttached = false
+            previewOwner = null
+            cameraPreview.visibility = View.GONE
+            cameraPlaceholder.visibility = View.VISIBLE
+            cameraPlaceholder.text = "⏸\n\nSafeStep is off.\nSlide it back on to watch the road."
+            cameraOverlay.clear()
+            seenChips.visibility = View.GONE
+            cameraStatus.text = "SafeStep is off."
+            statusText.text = "SafeStep is off. Nothing will buzz."
+        }
+
+        // The glasses service keeps the same switch, so the voice command and
+        // the slide never disagree.
+        svc()?.setMaster(on)
+        if (!quiet) speak(if (on) "SafeStep is on." else "SafeStep is off. Nothing will buzz.")
+    }
+
+    // ---------------------------------------------------------
+    //  Spoken commands
+    // ---------------------------------------------------------
+
+    /** Says one sentence, through the glasses service if it is up. */
+    private fun speak(text: String) {
+        if (text.isBlank()) return
+        val service = svc()
+        if (service != null) {
+            service.speakNow(text)
+            return
+        }
+        localVoice().say(text)
+    }
+
+    /** A voice of our own, for the start-up moments before the service is up. */
+    private fun localVoice(): Voice {
+        val existing = fallbackVoice
+        if (existing != null) return existing
+        val engine = Voice(this)
+        engine.enabled = prefs.getBool(Prefs.VOICE_MASTER, true)
+        engine.onSpeakingChanged = { speaking ->
+            if (speaking) voiceCommands?.pause() else voiceCommands?.resume()
+        }
+        fallbackVoice = engine
+        return engine
+    }
+
+    /** Opened by four shakes or the volume pair: greet and start listening. */
+    private fun greetFromShortcut() {
+        hideFocusOverlay()
+        if (!prefs.getBool(Prefs.VOICE_COMMANDS, true)) return
+        voiceCommands?.listenNow()
+        speak(
+            "SafeStep is open. Say, where am I. Or say, what is in front of me. " +
+                "Or say, where should I go."
+        )
+    }
+
+    /** What the camera can see, in words, from the same numbers the boxes use. */
+    private fun describeAhead(): String {
+        val cam = CameraSafetyService.get()
+        if (cam == null || !cam.isReady()) {
+            return "The camera is not watching. Open the camera, then ask again."
+        }
+        return cam.describeAhead()
+    }
+
+    /** The place name out of "take me to the market". */
+    private fun placeFrom(said: String): String {
+        val prefixes = listOf(
+            "take me to ", "navigate to ", "directions to ",
+            "walk to ", "go to ", "find "
+        )
+        for (prefix in prefixes) {
+            val at = said.indexOf(prefix)
+            if (at >= 0) return said.substring(at + prefix.length).trim()
+        }
+        return ""
+    }
+
+    /**
+     * One spoken phrase, turned into exactly one action.
+     *
+     * Everything a blind person needs while standing on a pavement has a
+     * sentence: where am I, what is in front of me, where should I go, start
+     * walking, stop, and the whole system off with one word after "safe step".
+     */
+    private fun handleVoicePhrase(raw: String): Boolean {
+        val said = raw.lowercase(Locale.US).trim().trim('.', '!', '?', ',')
+        if (said.isBlank()) return false
+
+        fun has(vararg phrases: String) = phrases.any { said.contains(it) }
+
+        val service = svc()
+
+        // Silence first. This is the one command that must never wait behind
+        // another action, and it is done in one step.
+        if (has(
+                "turn off safe step", "safe step off", "safestep off",
+                "stop everything", "turn everything off", "switch off safe step",
+                "shut it off"
+            )
+        ) {
+            if (prefs.getBool(Prefs.SAFESTEP_ON, true)) applySafetyState(false)
+            else speak("SafeStep is already off.")
+            return true
+        }
+        if (has("turn on safe step", "safe step on", "safestep on", "turn everything on")) {
+            applySafetyState(true)
+            return true
+        }
+
+        when {
+            has(
+                "where am i", "where i am", "what place is this", "where is this",
+                "which place is this", "where am i now"
+            ) -> {
+                showPage(2)
+                if (service != null) {
+                    service.whereAmI()
+                } else {
+                    ensurePermissions()
+                    speak("Opening SafeStep. Allow the permissions, then ask again.")
+                }
+                return true
+            }
+
+            has(
+                "where should i go", "where to go", "where do i go", "which way should i",
+                "which way do i", "how do i get there", "where am i going"
+            ) -> {
+                showPage(2)
+                if (service != null) service.whereShouldIGo()
+                else speak("FootPilot is still starting. Ask again in a moment.")
+                return true
+            }
+
+            has(
+                "what is in front", "what's in front", "what is ahead", "what's ahead",
+                "describe", "look ahead", "what do you see", "is the way clear",
+                "what is around me"
+            ) -> {
+                speak(describeAhead())
+                return true
+            }
+
+            // "How far" means the thing in front, or the place being walked to
+            // when a destination is set.
+            has("how far") -> {
+                if (prefs.getString(Prefs.DESTINATION, "").isNotBlank() && service != null) {
+                    showPage(2)
+                    service.whereShouldIGo()
+                } else {
+                    speak(describeAhead())
+                }
+                return true
+            }
+
+            has("start walking", "start navigation", "begin walking", "start the walk") -> {
+                startWalking()
+                return true
+            }
+
+            has(
+                "stop walking", "stop navigation", "end the walk", "cancel the walk",
+                "stop the walk"
+            ) -> {
+                service?.stopNavigation()
+                speak("Walking stopped.")
+                return true
+            }
+
+            has("connect the glasses", "connect glasses", "find the glasses", "connect my glasses") -> {
+                onConnectTapped()
+                speak("Looking for the glasses.")
+                return true
+            }
+
+            has("flashlight", "torch") -> {
+                val on = !prefs.getBool(Prefs.TORCH, false) && !has("off")
+                prefs.setBool(Prefs.TORCH, on)
+                setSwitch(R.id.swTorch, on)
+                val worked = CameraSafetyService.get()?.setTorch(on) == true
+                speak(
+                    when {
+                        worked && on -> "Flashlight on."
+                        worked -> "Flashlight off."
+                        else -> "The flashlight is not ready yet."
+                    }
+                )
+                return true
+            }
+
+            has("camera off", "stop the camera", "turn off the camera") -> {
+                applyCameraSwitch(false)
+                speak("The camera is off.")
+                return true
+            }
+
+            has("camera on", "start the camera", "turn on the camera", "watch the road") -> {
+                applyCameraSwitch(true)
+                speak("The camera is on.")
+                return true
+            }
+
+            has("battery") -> {
+                speak(service?.batteryText() ?: "The phone battery is still being read.")
+                return true
+            }
+
+            has("my destination", "where am i going to") -> {
+                val place = prefs.getString(Prefs.DESTINATION, "")
+                speak(
+                    if (place.isBlank()) "No place is chosen yet." else "Your place is $place."
+                )
+                return true
+            }
+
+            has("help", "what can you do", "commands", "how do i use") -> {
+                speak(
+                    "You can say: where am I. What is in front of me. Where should I go. " +
+                        "Start walking. Stop walking. Take me to, and a place. " +
+                        "Camera on. Camera off. Flashlight. Battery. Safe step off."
+                )
+                return true
+            }
+
+            has("take me to", "navigate to", "directions to", "walk to", "go to", "find ") -> {
+                val place = placeFrom(said)
+                if (place.isBlank()) {
+                    speak("Say, take me to, and then the name of the place.")
+                } else {
+                    showPage(2)
+                    destinationText.text = "Looking for $place…"
+                    speak("Looking for $place.")
+                    if (service != null) service.searchDestination(place)
+                    else speak("FootPilot is still starting. Ask again in a moment.")
+                }
+                return true
+            }
+        }
+        return false
+    }
+
+    /** The camera on or off, from the switch and from the voice command. */
+    private fun applyCameraSwitch(on: Boolean) {
+        prefs.setBool(Prefs.CAMERA_ON, on)
+        loadingSwitches = true
+        setSwitch(R.id.swCameraOn, on)
+        loadingSwitches = false
+
+        if (on) {
             cameraTries = 0
             attachCamera()
             return
@@ -751,11 +1067,10 @@ class MainActivity : Activity() {
         previewOwner = null
         cameraPreview.visibility = View.GONE
         cameraPlaceholder.visibility = View.VISIBLE
-        cameraPlaceholder.text = "⏸\n\nSafeStep is off.\nSlide it back on to watch the road."
+        cameraPlaceholder.text = "📷\n\nCamera is paused.\nTurn it on below."
+        cameraStatus.text = "Camera is off."
         cameraOverlay.clear()
         seenChips.visibility = View.GONE
-        cameraStatus.text = "SafeStep is off."
-        statusText.text = "SafeStep is off. Nothing will buzz."
     }
 
     private fun attachCamera() {
@@ -1091,6 +1406,12 @@ class MainActivity : Activity() {
             PackageManager.PERMISSION_GRANTED
         ) missing.add(Manifest.permission.CAMERA)
 
+        // The ears need the microphone. Asked once, with everything else, so
+        // a blind user is never sent hunting through Settings.
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) missing.add(Manifest.permission.RECORD_AUDIO)
+
         if (missing.isNotEmpty()) {
             requestPermissions(missing.distinct().toTypedArray(), REQ_MAIN)
             return
@@ -1132,11 +1453,20 @@ class MainActivity : Activity() {
                 cameraTries = 0
                 attachCamera()
                 requestMapLocation()
+                // The ears come back on their own once the microphone is
+                // allowed.
+                if (prefs.getBool(Prefs.VOICE_COMMANDS, true)) voiceCommands?.start()
             }
 
             REQ_CAMERA -> {
                 cameraTries = 0
                 attachCamera()
+            }
+
+            REQ_MIC -> {
+                if (prefs.getBool(Prefs.VOICE_COMMANDS, true)) voiceCommands?.start()
+                voiceCommands?.listenNow()
+                speak("Listening. Say, where am I.")
             }
 
             REQ_BACKGROUND -> {
@@ -1147,9 +1477,13 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        /** Set when the app is opened by four shakes or the volume pair. */
+        const val EXTRA_FROM_TRIGGER = "from_trigger"
+
         private const val REQ_MAIN = 201
         private const val REQ_BACKGROUND = 202
         private const val REQ_SPEECH = 203
         private const val REQ_CAMERA = 204
+        private const val REQ_MIC = 205
     }
 }

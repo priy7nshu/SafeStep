@@ -64,6 +64,9 @@ class Prefs(context: Context) {
         // Speaking commands ("where am I", "start walking")
         const val VOICE_COMMANDS = "voice_commands"
 
+        // English, Hindi or Bangla: the screen, the voice and the ears
+        const val LANGUAGE = "language"
+
         // Said "stop": the app is quiet and ignores the room until "start"
         const val LISTEN_PAUSED = "listen_paused"
 

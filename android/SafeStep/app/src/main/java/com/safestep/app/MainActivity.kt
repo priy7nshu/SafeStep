@@ -66,6 +66,16 @@ class MainActivity : Activity() {
     private lateinit var seenChips: TextView
 
     private lateinit var mapView: WebView
+    private lateinit var mapFrame: android.widget.FrameLayout
+    private lateinit var mapFullSlot: android.widget.FrameLayout
+    private lateinit var mapFullOverlay: View
+    private lateinit var langEn: Button
+    private lateinit var langHi: Button
+    private lateinit var langBn: Button
+
+    /** True while the map is covering the whole screen. */
+    private var mapFull = false
+
     private lateinit var destinationText: TextView
     private lateinit var geminiField: EditText
     private lateinit var shortcutStatus: TextView
@@ -125,6 +135,8 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         prefs = Prefs(this)
+        // English, Hindi or Bangla, before anything speaks or listens.
+        I18n.load(prefs)
 
         appContent = findViewById(R.id.appContent)
         focusOverlay = findViewById(R.id.focusOverlay)
@@ -142,6 +154,12 @@ class MainActivity : Activity() {
         seenChips = findViewById(R.id.seenChips)
 
         mapView = findViewById(R.id.mapView)
+        mapFrame = findViewById(R.id.mapFrame)
+        mapFullSlot = findViewById(R.id.mapFullSlot)
+        mapFullOverlay = findViewById(R.id.mapFullOverlay)
+        langEn = findViewById(R.id.langEn)
+        langHi = findViewById(R.id.langHi)
+        langBn = findViewById(R.id.langBn)
         destinationText = findViewById(R.id.destinationText)
         geminiField = findViewById(R.id.geminiField)
         shortcutStatus = findViewById(R.id.shortcutStatus)
@@ -220,6 +238,8 @@ class MainActivity : Activity() {
 
         val saved = prefs.getString(Prefs.DESTINATION, "")
         if (saved.isNotBlank()) destinationText.text = saved
+
+        applyLanguage()
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -339,6 +359,72 @@ class MainActivity : Activity() {
     }
 
     // ---------------------------------------------------------
+    //  Language: the screen, the voice and the ears together
+    // ---------------------------------------------------------
+    /**
+     * One tap on English, हिन्दी or বাংলা.
+     *
+     * The screen is rewritten in place, the voice is asked for that language,
+     * the ears start listening for that language's words, and the map names
+     * its places in the same words. The app then says which language it is in,
+     * so a blind wearer knows the tap worked without looking.
+     */
+    private fun chooseLanguage(code: String) {
+        I18n.choice(prefs, code)
+        svc()?.refreshLanguage()
+        fallbackVoice?.reloadLanguage()
+        applyLanguage()
+        if (mapLoaded) {
+            mapView.evaluateJavascript("setLang('${I18n.apiCode()}')", null)
+        }
+        // The ears open again in the new language, if they were open.
+        if (isMicOn()) voiceCommands?.listenNow()
+
+        val line = when {
+            code == I18n.HI && I18n.speechOk -> "अब हिन्दी। बोलिए, मैं कहाँ हूँ।"
+            code == I18n.BN && I18n.speechOk -> "এখন বাংলা। বলুন, আমি কোথায়।"
+            code == I18n.HI ->
+                "The screen is in Hindi, but this phone has no Hindi voice. " +
+                    "I will keep speaking English."
+            code == I18n.BN ->
+                "The screen is in Bangla, but this phone has no Bangla voice. " +
+                    "I will keep speaking English."
+            else -> "English."
+        }
+        speakLoud(line)
+    }
+
+    private fun applyLanguage() {
+        I18n.applyTo(window.decorView)
+        updateLanguageButtons()
+        updateCameraButton(prefs.getBool(Prefs.CAMERA_ON, true))
+        updateListenButton()
+        updateDock()
+        updateShortcutStatus()
+        findViewById<TextView>(R.id.masterStateText).text = I18n.t(
+            if (prefs.getBool(Prefs.SAFESTEP_ON, true)) "On — watching and buzzing"
+            else "Off — nothing will buzz"
+        )
+    }
+
+    /** The chosen language is the filled-in button, so it is seen at once. */
+    private fun updateLanguageButtons() {
+        if (!::langEn.isInitialized) return
+        styleLanguage(langEn, I18n.lang == I18n.EN)
+        styleLanguage(langHi, I18n.lang == I18n.HI)
+        styleLanguage(langBn, I18n.lang == I18n.BN)
+    }
+
+    private fun styleLanguage(button: Button, active: Boolean) {
+        button.setBackgroundResource(
+            if (active) R.drawable.bg_connect else R.drawable.bg_btn_soft
+        )
+        button.setTextColor(
+            if (active) Color.WHITE else Color.parseColor("#FF182A1E")
+        )
+    }
+
+    // ---------------------------------------------------------
     //  The blurred first-open screen
     // ---------------------------------------------------------
     private fun showFocusOverlay() {
@@ -428,11 +514,13 @@ class MainActivity : Activity() {
 
     private fun updateShortcutStatus() {
         if (!::shortcutStatus.isInitialized) return
-        shortcutStatus.text = if (isAccessibilityOn()) {
-            "Ready: press Volume Up and Volume Down together."
-        } else {
-            "Not active yet. Tap the button below, then turn SafeStep on in the list."
-        }
+        shortcutStatus.text = I18n.t(
+            if (isAccessibilityOn()) {
+                "Ready: press Volume Up and Volume Down together."
+            } else {
+                "Not active yet. Tap the button below, then turn SafeStep on in the list."
+            }
+        )
     }
 
     /** Volume Up + Volume Down, while this screen is open. */
@@ -604,7 +692,7 @@ class MainActivity : Activity() {
     }
 
     private fun updateConnectState(connected: Boolean) {
-        val text = if (connected) "DISCONNECT GLASSES" else "CONNECT GLASSES"
+        val text = I18n.t(if (connected) "DISCONNECT GLASSES" else "CONNECT GLASSES")
         homeConnectButton.text = text
         focusConnectButton.text = text
         homeConnectButton.setBackgroundResource(
@@ -620,8 +708,8 @@ class MainActivity : Activity() {
             if (connected) Color.parseColor("#FF182A1E") else Color.WHITE
         )
 
-        homeStatus.text = if (connected) "Connected — you are protected" else "Not connected yet"
-        focusStatus.text = if (connected) "Glasses connected." else "Glasses are off right now"
+        homeStatus.text = I18n.t(if (connected) "Connected — you are protected" else "Not connected yet")
+        focusStatus.text = I18n.t(if (connected) "Glasses connected." else "Glasses are off right now")
 
         if (connected) hideFocusOverlay()
     }
@@ -668,6 +756,14 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.homeOpenCamera).setOnClickListener { showPage(1) }
         findViewById<View>(R.id.homeOpenMap).setOnClickListener { showPage(2) }
         findViewById<Button>(R.id.cameraToggleButton).setOnClickListener { toggleCamera() }
+
+        langEn.setOnClickListener { chooseLanguage(I18n.EN) }
+        langHi.setOnClickListener { chooseLanguage(I18n.HI) }
+        langBn.setOnClickListener { chooseLanguage(I18n.BN) }
+
+        // The map, as big as the phone will make it, and one way back.
+        findViewById<Button>(R.id.mapFullButton).setOnClickListener { enterMapFullScreen() }
+        findViewById<Button>(R.id.mapFullExit).setOnClickListener { exitMapFullScreen() }
 
         findViewById<Button>(R.id.whereAmIButton).setOnClickListener { svc()?.whereAmI() }
         findViewById<Button>(R.id.destButton).setOnClickListener { askDestination() }
@@ -892,8 +988,9 @@ class MainActivity : Activity() {
         loadingSwitches = true
         findViewById<Switch>(R.id.swSafeStepOn).isChecked = on
         loadingSwitches = false
-        findViewById<TextView>(R.id.masterStateText).text =
+        findViewById<TextView>(R.id.masterStateText).text = I18n.t(
             if (on) "On — watching and buzzing" else "Off — nothing will buzz"
+        )
         updateDock()
 
         if (on) {
@@ -977,22 +1074,7 @@ class MainActivity : Activity() {
     }
 
     /** The place name out of "take me to the market". */
-    private fun placeFrom(said: String): String {
-        val prefixes = listOf(
-            "navigate to ", "directions to ", "route to ",
-            "change destination to ", "change destination ",
-            "set destination to ", "set destination ",
-            "take me to ", "go to ", "destination "
-        )
-        for (prefix in prefixes) {
-            val at = said.indexOf(prefix)
-            if (at >= 0) {
-                val place = said.substring(at + prefix.length).trim()
-                if (place.isNotEmpty()) return place
-            }
-        }
-        return ""
-    }
+    private fun placeFrom(said: String): String = I18n.placeFrom(said)
 
     /**
      * "Stop": silence at once, and no more acting on what is said in the room.
@@ -1027,11 +1109,13 @@ class MainActivity : Activity() {
     /** The button always says what the ears are doing right now. */
     private fun updateListenButton() {
         if (!::listenToggleButton.isInitialized) return
-        listenToggleButton.text = when {
-            prefs.getBool(Prefs.LISTEN_PAUSED, false) -> "▶  START LISTENING"
-            !micOpened -> "🎤  START LISTENING"
-            else -> "⏸  STOP LISTENING"
-        }
+        listenToggleButton.text = I18n.t(
+            when {
+                prefs.getBool(Prefs.LISTEN_PAUSED, false) -> "▶  START LISTENING"
+                !micOpened -> "🎤  START LISTENING"
+                else -> "⏸  STOP LISTENING"
+            }
+        )
     }
 
     // ---------------------------------------------------------
@@ -1172,14 +1256,14 @@ class MainActivity : Activity() {
     private fun updateDock() {
         if (!::dockListen.isInitialized) return
         val ears = isMicOn()
-        dockListen.text = if (ears) "🎤\nStop" else "🎤\nStart"
+        dockListen.text = I18n.t(if (ears) "🎤\nStop" else "🎤\nStart")
         dockListen.contentDescription =
             if (ears) "Microphone is on. Tap to stop listening."
             else "Microphone is off. Tap to start listening."
 
         val cameraOn = prefs.getBool(Prefs.CAMERA_ON, true) &&
             prefs.getBool(Prefs.SAFESTEP_ON, true)
-        dockCamera.text = if (cameraOn) "📷\nCamera on" else "📷\nCamera off"
+        dockCamera.text = I18n.t(if (cameraOn) "📷\nCamera on" else "📷\nCamera off")
         dockCamera.contentDescription =
             if (cameraOn) "Camera is on. Tap to turn it off."
             else "Camera is off. Tap to turn it on."
@@ -1197,8 +1281,11 @@ class MainActivity : Activity() {
         // The words, not the order: "camera off" and "turn off the
         // camera" are the same sentence, and "where i am" and "where am i"
         // are the same question. That is what keeps this list short.
-        val said = raw.lowercase(Locale.US)
-            .replace(Regex("[^a-z0-9]+"), " ")
+        // Hindi and Bangla words become the English ones the matcher below
+        // already knows. A place name, a shop, a street stays exactly as it
+        // was said, whichever script it was said in.
+        val said = I18n.toEnglish(raw)
+            .replace(Regex("[^\\p{L}\\p{M}0-9]+"), " ")
             .trim()
         val words = said.split(" ").filter { it.isNotEmpty() }.toSet()
         if (words.isEmpty()) return false
@@ -1212,7 +1299,7 @@ class MainActivity : Activity() {
         // except the quiet words, which must work at any moment.
         val asksForQuiet = words.any { it in QUIET_WORDS }
         val spoken = service?.lastSpoken()?.lowercase(Locale.US)
-            ?.replace(Regex("[^a-z0-9]+"), " ")
+            ?.replace(Regex("[^\\p{L}\\p{M}0-9]+"), " ")
             ?.trim()
         if (!asksForQuiet && !spoken.isNullOrBlank() && spoken.contains(said)) return false
 
@@ -1447,9 +1534,10 @@ class MainActivity : Activity() {
 
     /** The button always says what the camera is doing right now. */
     private fun updateCameraButton(on: Boolean) {
-        findViewById<Button>(R.id.cameraToggleButton).text =
+        findViewById<Button>(R.id.cameraToggleButton).text = I18n.t(
             if (on) "📷  CAMERA IS ON — TAP TO TURN OFF"
             else "📷  CAMERA IS OFF — TAP TO TURN ON"
+        )
     }
 
     /** The phone light, from the switch and from the voice command alike. */
@@ -1635,6 +1723,64 @@ class MainActivity : Activity() {
     // ---------------------------------------------------------
     //  Map
     // ---------------------------------------------------------
+    /**
+     * The same map picture, on the whole screen.
+     *
+     * The view itself is moved, not made again: the roads already drawn, the
+     * pin already dropped and the route already shown are all still there, so
+     * nothing is downloaded twice and nothing jumps about.
+     */
+    private fun enterMapFullScreen() {
+        if (mapFull) return
+        mapFull = true
+        runCatching {
+            mapFrame.removeView(mapView)
+            mapFullSlot.addView(
+                mapView,
+                android.widget.FrameLayout.LayoutParams(
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
+        mapFullOverlay.visibility = View.VISIBLE
+        I18n.applyTo(mapFullOverlay)
+        main.postDelayed({
+            if (mapLoaded) mapView.evaluateJavascript("invalidate()", null)
+        }, 120L)
+        speakLoud("Map full screen. Tap exit, or press back, to come out.")
+    }
+
+    /** Back to the page, with the map exactly where it was. */
+    private fun exitMapFullScreen() {
+        if (!mapFull) return
+        mapFull = false
+        runCatching {
+            mapFullSlot.removeView(mapView)
+            mapFrame.addView(
+                mapView,
+                android.widget.FrameLayout.LayoutParams(
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
+        mapFullOverlay.visibility = View.GONE
+        main.postDelayed({
+            if (mapLoaded) mapView.evaluateJavascript("invalidate()", null)
+        }, 120L)
+    }
+
+    /** Back is the way out of a full screen map, never out of the app. */
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onBackPressed() {
+        if (mapFull) {
+            exitMapFullScreen()
+            return
+        }
+        super.onBackPressed()
+    }
+
     private fun setUpMap() {
         mapView.settings.javaScriptEnabled = true
         mapView.settings.domStorageEnabled = true
@@ -1668,6 +1814,7 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun mapReady() {
             runOnUiThread {
+                mapView.evaluateJavascript("setLang('${I18n.apiCode()}')", null)
                 mapView.evaluateJavascript("invalidate()", null)
                 pushMyLocationToMap()
                 requestMapLocation()
@@ -1772,8 +1919,8 @@ class MainActivity : Activity() {
             RecognizerIntent.EXTRA_LANGUAGE_MODEL,
             RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
         )
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
-        intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Say your destination")
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, I18n.speechTag())
+        intent.putExtra(RecognizerIntent.EXTRA_PROMPT, I18n.t("Say your destination"))
         try {
             startActivityForResult(intent, REQ_SPEECH)
         } catch (e: Exception) {

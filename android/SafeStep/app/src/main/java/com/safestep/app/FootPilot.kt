@@ -207,7 +207,7 @@ class FootPilot(
         return try {
             val url = StringBuilder(
                 "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=15" +
-                    "&addressdetails=1&accept-language=en&q=" +
+                    "&addressdetails=1&accept-language=${I18n.apiCode()}&q=" +
                     URLEncoder.encode(text, "UTF-8")
             )
             if (lat0 != null && lng0 != null && radiusKm > 0) {
@@ -416,7 +416,7 @@ class FootPilot(
         return try {
             val url = URL(
                 "https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18" +
-                    "&accept-language=en&lat=$lat&lon=$lng"
+                    "&accept-language=${I18n.apiCode()}&lat=$lat&lon=$lng"
             )
             val conn = url.openConnection() as HttpURLConnection
             conn.connectTimeout = 8000

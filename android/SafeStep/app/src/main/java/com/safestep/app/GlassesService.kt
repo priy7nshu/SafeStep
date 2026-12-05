@@ -152,6 +152,8 @@ class GlassesService : Service(), SafeStepBle.Listener {
         inst = this
 
         prefs = Prefs(this)
+        // The language chosen on this phone, before the first sentence.
+        I18n.load(prefs)
         voice = Voice(this)
         voice.enabled = prefs.getBool(Prefs.VOICE_MASTER, true)
         voice.onSpeakingChanged = { speaking ->
@@ -297,6 +299,11 @@ class GlassesService : Service(), SafeStepBle.Listener {
 
     fun refreshVoice() {
         voice.enabled = prefs.getBool(Prefs.VOICE_MASTER, true)
+    }
+
+    /** The language was changed: speak it from the next sentence on. */
+    fun refreshLanguage() {
+        voice.reloadLanguage()
     }
 
     /** Cuts off whatever the app is saying right now. */

@@ -50,21 +50,9 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
         val engine = tts ?: return
         if (!ready) return
 
-        // Indian English first: the people using this app hear "metres",
-        // "signal" and "crossing" said the way they say them. Any English
-        // voice is better than no voice at all.
-        val wanted = listOf("en-IN", "en-GB", "en-US")
-            .map { Locale.forLanguageTag(it) }
-            .firstOrNull {
-                runCatching {
-                    engine.isLanguageAvailable(it) >= TextToSpeech.LANG_AVAILABLE
-                }.getOrDefault(false)
-            }
-            ?: Locale.US
+        applyLanguage()
 
         runCatching {
-            engine.language = wanted
-            engine.setSpeechRate(0.95f)
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) = setSpeaking(true)
                 override fun onDone(utteranceId: String?) = setSpeaking(false)
@@ -75,6 +63,50 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
                 override fun onStop(utteranceId: String?, interrupted: Boolean) =
                     setSpeaking(false)
             })
+        }
+    }
+
+    /**
+     * Speaks in the language chosen on the phone: Hindi, Bangla or English.
+     *
+     * A phone with no Hindi or Bangla voice is not left reading Devanagari
+     * letters to an English engine: the app keeps speaking English out loud,
+     * and the screen alone changes language.
+     */
+    fun reloadLanguage() {
+        if (ready) applyLanguage()
+    }
+
+    private fun applyLanguage() {
+        val engine = tts ?: return
+        val wanted = Locale.forLanguageTag(I18n.speechTag())
+        val available = runCatching {
+            engine.isLanguageAvailable(wanted) >= TextToSpeech.LANG_AVAILABLE
+        }.getOrDefault(false)
+
+        if (available) {
+            I18n.speechOk = true
+            runCatching {
+                engine.language = wanted
+                engine.setSpeechRate(0.95f)
+            }
+            return
+        }
+
+        I18n.speechOk = I18n.lang == I18n.EN
+        // Indian English first: the people using this app hear "metres",
+        // "signal" and "crossing" said the way they say them.
+        val english = listOf("en-IN", "en-GB", "en-US")
+            .map { Locale.forLanguageTag(it) }
+            .firstOrNull {
+                runCatching {
+                    engine.isLanguageAvailable(it) >= TextToSpeech.LANG_AVAILABLE
+                }.getOrDefault(false)
+            }
+            ?: Locale.US
+        runCatching {
+            engine.language = english
+            engine.setSpeechRate(0.95f)
         }
     }
 
@@ -90,9 +122,12 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
     /** interrupt = true cuts off whatever is being said (used for dangers). */
     fun say(text: String, interrupt: Boolean = false) {
         if (!enabled || !ready || text.isBlank()) return
+        // The English words are kept, so the ears can still tell the app's
+        // own voice apart from the wearer's, whatever language it speaks.
         recent = (recent + text).takeLast(3)
+        val said = I18n.speak(text)
         val mode = if (interrupt) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-        runCatching { tts?.speak(text, mode, null, "safestep") }
+        runCatching { tts?.speak(said, mode, null, "safestep") }
     }
 
     /** For a warning that must not wait behind a long sentence. */

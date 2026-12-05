@@ -257,6 +257,79 @@
                             android:textSize="13sp" />
                     </LinearLayout>
 
+                    <!-- English, Hindi or Bangla: the screen, the voice and
+                         the words the ears wait for, all in one tap. -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:background="@drawable/bg_card"
+                        android:orientation="vertical"
+                        android:padding="18dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="LANGUAGE"
+                            android:textColor="#FF2F7D4F"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:baselineAligned="false"
+                            android:orientation="horizontal">
+
+                            <Button
+                                android:id="@+id/langEn"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="4dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_btn_soft"
+                                android:contentDescription="English"
+                                android:minHeight="64dp"
+                                android:text="English"
+                                android:textAllCaps="false"
+                                android:textColor="#FF182A1E"
+                                android:textSize="16sp"
+                                android:textStyle="bold" />
+
+                            <Button
+                                android:id="@+id/langHi"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="4dp"
+                                android:layout_marginEnd="4dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_btn_soft"
+                                android:contentDescription="Hindi"
+                                android:minHeight="64dp"
+                                android:text="हिन्दी"
+                                android:textAllCaps="false"
+                                android:textColor="#FF182A1E"
+                                android:textSize="16sp"
+                                android:textStyle="bold" />
+
+                            <Button
+                                android:id="@+id/langBn"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="4dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_btn_soft"
+                                android:contentDescription="Bangla"
+                                android:minHeight="64dp"
+                                android:text="বাংলা"
+                                android:textAllCaps="false"
+                                android:textColor="#FF182A1E"
+                                android:textSize="16sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+                    </LinearLayout>
+
                     <!-- Quick actions -->
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -911,6 +984,7 @@
                         android:textSize="15sp" />
 
                     <FrameLayout
+                        android:id="@+id/mapFrame"
                         android:layout_width="match_parent"
                         android:layout_height="360dp"
                         android:layout_marginTop="16dp"
@@ -931,6 +1005,21 @@
                         android:text="Tap anywhere on the map to drop your pin."
                         android:textColor="#FF77897A"
                         android:textSize="12sp" />
+
+                    <!-- The map, as big as the phone will make it. -->
+                    <Button
+                        android:id="@+id/mapFullButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_btn_soft"
+                        android:contentDescription="Open the map full screen"
+                        android:minHeight="58dp"
+                        android:text="⛶  FULL SCREEN MAP"
+                        android:textAllCaps="false"
+                        android:textColor="#FF182A1E"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -1277,6 +1366,42 @@
                     android:textSize="12sp" />
             </LinearLayout>
         </LinearLayout>
+    </LinearLayout>
+
+    <!-- =========================================================
+         The map, opened wide. The map picture itself is moved in here,
+         so it is never reloaded and the pin stays where it was put.
+         ========================================================= -->
+    <LinearLayout
+        android:id="@+id/mapFullOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#FFF4F9EF"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <FrameLayout
+            android:id="@+id/mapFullSlot"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <Button
+            android:id="@+id/mapFullExit"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_marginTop="8dp"
+            android:layout_marginEnd="12dp"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/bg_btn_ghost"
+            android:contentDescription="Close the full screen map"
+            android:minHeight="62dp"
+            android:text="✕  EXIT FULL SCREEN"
+            android:textAllCaps="false"
+            android:textColor="#FF20583A"
+            android:textSize="16sp"
+            android:textStyle="bold" />
     </LinearLayout>
 
     <!-- =========================================================

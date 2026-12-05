@@ -44,6 +44,9 @@ class VoiceCommands(
     /** Some phones refuse a language tag; retry once without one. */
     private var useLanguageTag = true
 
+    /** The tag this session is listening in; a language change resets that. */
+    private var tagUsed = ""
+
     private val restart = Runnable { begin() }
 
     fun isAvailable(): Boolean = try {
@@ -143,8 +146,15 @@ class VoiceCommands(
             // Do not sit waiting for a pause that never comes in a busy street.
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 700L)
+            val tag = I18n.speechTag()
+            if (tag != tagUsed) {
+                // English, Hindi or Bangla: listen in the one chosen, and
+                // give the phone another chance to accept its tag.
+                tagUsed = tag
+                useLanguageTag = true
+            }
             if (useLanguageTag) {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, LANGUAGE)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, tag)
             }
         }
 
@@ -270,7 +280,7 @@ class VoiceCommands(
     companion object {
         private const val TAG = "SafeStepEars"
 
-        /** Indian English, with "metres" and "signal" said the local way. */
-        const val LANGUAGE = "en-IN"
+        /** "en-IN", "hi-IN" or "bn-IN", from the language chosen in the app. */
+        val LANGUAGE: String get() = I18n.speechTag()
     }
 }

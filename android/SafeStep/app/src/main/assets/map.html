@@ -51,6 +51,77 @@
 
 <script src="leaflet/leaflet.js"></script>
 <script>
+  // ---- the language chosen in the app ----
+  // The map is the same map in all three languages: only its own words
+  // change, and OpenStreetMap is asked for place names in that language.
+  var LANG = 'en';
+  var T = {
+    en: {
+      search: 'Search a place, or tap the map',
+      hint: 'Tap anywhere to set your destination',
+      searching: 'Searching near you…',
+      none: 'No place found. Try another name.',
+      offline: 'No internet for the search. Tap the map instead.',
+      nearest: 'Nearest match: ',
+      far: ' km away — ',
+      routeReady: 'Route ready — tap START WALKING',
+      routeBad: 'Could not draw the route.',
+      dropped: 'Dropped pin',
+      here: 'You are here',
+      finding: 'Finding you…',
+      tapMap: 'Tap the map to choose a place',
+      tiles: 'No internet — the map needs a connection.',
+      destination: 'Your destination'
+    },
+    hi: {
+      search: 'जगह खोजें, या नक्शे पर दबाएँ',
+      hint: 'मंज़िल चुनने के लिए कहीं भी दबाएँ',
+      searching: 'आपके पास खोज रहा हूँ…',
+      none: 'कोई जगह नहीं मिली। दूसरा नाम आज़माएँ।',
+      offline: 'खोज के लिए इंटरनेट नहीं। नक्शे पर दबाएँ।',
+      nearest: 'सबसे पास: ',
+      far: ' किलोमीटर दूर — ',
+      routeReady: 'रास्ता तैयार — START WALKING दबाएँ',
+      routeBad: 'रास्ता बन नहीं पाया।',
+      dropped: 'चुनी हुई जगह',
+      here: 'आप यहाँ हैं',
+      finding: 'आपकी जगह ढूँढ रहा हूँ…',
+      tapMap: 'जगह चुनने के लिए नक्शे पर दबाएँ',
+      tiles: 'इंटरनेट नहीं — नक्शे को कनेक्शन चाहिए।',
+      destination: 'आपकी मंज़िल'
+    },
+    bn: {
+      search: 'জায়গা খুঁজুন, বা ম্যাপে চাপুন',
+      hint: 'গন্তব্য বাছতে যেকোনো জায়গায় চাপুন',
+      searching: 'আপনার কাছে খুঁজছি…',
+      none: 'কোনো জায়গা পাওয়া যায়নি। অন্য নাম চেষ্টা করুন।',
+      offline: 'খোঁজার জন্য ইন্টারনেট নেই। ম্যাপে চাপুন।',
+      nearest: 'সবচেয়ে কাছে: ',
+      far: ' কিলোমিটার দূরে — ',
+      routeReady: 'পথ তৈরি — START WALKING চাপুন',
+      routeBad: 'পথ আঁকা যায়নি।',
+      dropped: 'বাছা জায়গা',
+      here: 'আপনি এখানে',
+      finding: 'আপনার জায়গা খুঁজছি…',
+      tapMap: 'জায়গা বাছতে ম্যাপে চাপুন',
+      tiles: 'ইন্টারনেট নেই — ম্যাপের সংযোগ দরকার।',
+      destination: 'আপনার গন্তব্য'
+    }
+  };
+
+  function t(key) {
+    var row = T[LANG] || T.en;
+    return row[key] || T.en[key];
+  }
+
+  // Called by the app now, and again whenever the language is changed.
+  window.setLang = function (code) {
+    LANG = (code === 'hi' || code === 'bn') ? code : 'en';
+    var q = document.getElementById('q');
+    if (q) { q.placeholder = t('search'); }
+    say(t('hint'));
+  };
+
   var map = L.map('map', { zoomControl: false, attributionControl: true })
              .setView([20.5937, 78.9629], 5);
   L.control.zoom({ position: 'bottomright' }).addTo(map);
@@ -65,7 +136,7 @@
   var tileErrors = 0;
   roads.on('tileerror', function () {
     tileErrors++;
-    if (tileErrors === 3) { say('No internet — the map needs a connection.'); }
+    if (tileErrors === 3) { say(t('tiles')); }
   });
   roads.on('tileload', function () {
     if (tileErrors >= 3) { tileErrors = 0; }
@@ -110,6 +181,7 @@
 
   function chosen(name, lat, lng) {
     if (pickMarker) { map.removeLayer(pickMarker); }
+    if (!name) { name = t('dropped'); }
     pickMarker = L.marker([lat, lng], { icon: pinIcon() }).addTo(map);
     pickMarker.bindPopup(name).openPopup();
     say(name);
@@ -120,12 +192,12 @@
   // A tap on the map chooses the place, then asks OpenStreetMap its name.
   map.on('click', function (e) {
     var lat = e.latlng.lat, lng = e.latlng.lng;
-    chosen('Dropped pin', lat, lng);
+    chosen(t('dropped'), lat, lng);
     var url = 'https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18'
-            + '&accept-language=en&lat=' + lat + '&lon=' + lng;
+            + '&accept-language=' + LANG + '&lat=' + lat + '&lon=' + lng;
     fetch(url).then(function (r) { return r.json(); }).then(function (j) {
       var name = j && j.display_name ? j.display_name.split(',').slice(0, 3).join(',')
-                                     : 'Dropped pin';
+                                     : t('dropped');
       chosen(name, lat, lng);
     }).catch(function () {});
   });
@@ -151,10 +223,10 @@
   function showFound(f) {
     var name = (f.row && f.row.display_name)
       ? f.row.display_name.split(',').slice(0, 3).join(',')
-      : 'Dropped pin';
+      : t('dropped');
     var far = f.km > 40;
     map.setView([f.lat, f.lng], far ? 11 : 16);
-    if (far) { say('Nearest match: ' + Math.round(f.km) + ' km away — ' + name); }
+    if (far) { say(t('nearest') + Math.round(f.km) + t('far') + name); }
     chosen(name, f.lat, f.lng);
     document.getElementById('q').blur();
   }
@@ -162,24 +234,24 @@
   function search() {
     var text = document.getElementById('q').value.trim();
     if (!text) { return; }
-    say('Searching near you…');
+    say(t('searching'));
     var c = meMarker ? meMarker.getLatLng() : map.getCenter();
     // First look only around the person, about 30 km, and widen only if the
     // place is not in this locality at all.
     var dLat = 0.3, dLng = 0.3 / Math.max(0.25, Math.cos(c.lat * Math.PI / 180));
     var base = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=10'
-             + '&accept-language=en&q=' + encodeURIComponent(text);
+             + '&accept-language=' + LANG + '&q=' + encodeURIComponent(text);
     var local = base + '&viewbox=' + (c.lng - dLng) + ',' + (c.lat + dLat) + ','
               + (c.lng + dLng) + ',' + (c.lat - dLat) + '&bounded=1';
     fetch(local).then(function (r) { return r.json(); }).then(function (list) {
       if (list && list.length) { return list; }
       return fetch(base).then(function (r) { return r.json(); });
     }).then(function (list) {
-      if (!list || !list.length) { say('No place found. Try another name.'); return; }
+      if (!list || !list.length) { say(t('none')); return; }
       var f = nearestOf(list, c);
-      if (!f) { say('No place found. Try another name.'); return; }
+      if (!f) { say(t('none')); return; }
       showFound(f);
-    }).catch(function () { say('No internet for the search. Tap the map instead.'); });
+    }).catch(function () { say(t('offline')); });
   }
 
   document.getElementById('go').addEventListener('click', search);
@@ -189,10 +261,10 @@
   document.getElementById('myLoc').addEventListener('click', function () {
     var a = bridge();
     if (a && a.requestMyLocation) {
-      say('Finding you…');
+      say(t('finding'));
       a.requestMyLocation();
     } else {
-      say('Tap the map to choose a place');
+      say(t('tapMap'));
     }
   });
 
@@ -211,15 +283,15 @@
       startMarker = L.circleMarker([first[1], first[0]], {
         radius: 8, color: '#FFFFFF', weight: 3, fillColor: '#FF7B6B', fillOpacity: 1
       }).addTo(map);
-      say('Route ready — tap START WALKING');
-    } catch (e) { say('Could not draw the route.'); }
+      say(t('routeReady'));
+    } catch (e) { say(t('routeBad')); }
   };
 
   window.clearRoute = function () {
     if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
     if (startMarker) { map.removeLayer(startMarker); startMarker = null; }
     if (pickMarker) { map.removeLayer(pickMarker); pickMarker = null; }
-    say('Tap anywhere to set your destination');
+    say(t('hint'));
   };
 
   // The app calls this with the phone's own position: roads around you show up
@@ -230,11 +302,11 @@
       radius: 9, color: '#FFFFFF', weight: 3, fillColor: '#2F80ED', fillOpacity: 1
     }).addTo(map);
     map.setView([lat, lng], 16);
-    say(name || 'You are here');
+    say(name || t('here'));
   };
 
   window.setDestination = function (lat, lng, name) {
-    chosen(name || 'Your destination', lat, lng);
+    chosen(name || t('destination'), lat, lng);
     map.setView([lat, lng], 16);
   };
 

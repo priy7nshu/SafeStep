@@ -23,20 +23,48 @@
     background: #14B8A6; color: #fff; box-shadow: 0 6px 14px rgba(16, 45, 40, 0.22);
   }
   .myLoc {
-    position: absolute; z-index: 900; right: 14px; bottom: 74px;
+    position: absolute; z-index: 900; right: 14px; bottom: 96px;
     width: 52px; height: 52px; border: 0; border-radius: 26px;
     background: #FFFFFF; color: #0B6B60; font-size: 22px;
     box-shadow: 0 6px 16px rgba(16, 45, 40, 0.22);
   }
+  /* Solid when the map is following the walk, hollow when it was dragged. */
+  .myLoc.on { background: #14B8A6; color: #FFFFFF; }
+  .compass {
+    position: absolute; z-index: 900; right: 14px; top: 74px;
+    width: 46px; height: 46px; border: 0; border-radius: 23px;
+    background: #FFFFFF; color: #0B6B60; font-size: 13px; font-weight: 700;
+    box-shadow: 0 6px 16px rgba(16, 45, 40, 0.22);
+  }
+  #needle { display: inline-block; transition: transform 0.18s linear; }
   .hint {
     position: absolute; z-index: 900; left: 50%; transform: translateX(-50%);
-    bottom: 16px; background: rgba(23, 35, 43, 0.88); color: #fff;
+    bottom: 52px; background: rgba(23, 35, 43, 0.88); color: #fff;
     padding: 9px 16px; border-radius: 100px; font-size: 12px; white-space: nowrap;
     max-width: 86%; overflow: hidden; text-overflow: ellipsis;
   }
   .leaflet-control-attribution { font-size: 9px; }
   .leaflet-control-zoom a { border-radius: 10px !important; }
   .pin { font-size: 26px; line-height: 26px; }
+
+  /* The pointer: a blue dot that marks you, and a nose that turns with the
+     phone so the direction on the map is the direction you are facing. */
+  .me-icon { background: none; border: 0; }
+  .me { position: relative; width: 44px; height: 44px; }
+  .me .dir {
+    position: absolute; inset: 0; transform-origin: 50% 50%;
+    transition: transform 0.18s linear;
+  }
+  .me .dir::before {
+    content: ""; position: absolute; left: 50%; top: -4px; margin-left: -8px;
+    width: 16px; height: 20px; background: #2F80ED;
+    clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  }
+  .me .dot {
+    position: absolute; left: 50%; top: 50%; width: 16px; height: 16px;
+    margin: -8px 0 0 -8px; border-radius: 50%; background: #2F80ED;
+    box-shadow: 0 0 0 3px #FFFFFF, 0 3px 10px rgba(16, 45, 40, 0.35);
+  }
 </style>
 </head>
 <body>
@@ -46,7 +74,8 @@
          autocomplete="off" autocorrect="off" />
   <button id="go">🔍</button>
 </div>
-<button class="myLoc" id="myLoc">◎</button>
+<button class="compass" id="compass" title="North">N<span id="needle">▲</span></button>
+<button class="myLoc" id="myLoc" title="Centre on me">◎</button>
 <div class="hint" id="hint">Tap anywhere to set your destination</div>
 
 <script src="leaflet/leaflet.js"></script>
@@ -71,7 +100,10 @@
       finding: 'Finding you…',
       tapMap: 'Tap the map to choose a place',
       tiles: 'No internet — the map needs a connection.',
-      destination: 'Your destination'
+      destination: 'Your destination',
+      centre: 'Centre on me',
+      following: 'Following you',
+      north: 'North'
     },
     hi: {
       search: 'जगह खोजें, या नक्शे पर दबाएँ',
@@ -88,7 +120,10 @@
       finding: 'आपकी जगह ढूँढ रहा हूँ…',
       tapMap: 'जगह चुनने के लिए नक्शे पर दबाएँ',
       tiles: 'इंटरनेट नहीं — नक्शे को कनेक्शन चाहिए।',
-      destination: 'आपकी मंज़िल'
+      destination: 'आपकी मंज़िल',
+      centre: 'मुझ पर केंद्रित करें',
+      following: 'आपके साथ चल रहा हूँ',
+      north: 'उत्तर'
     },
     bn: {
       search: 'জায়গা খুঁজুন, বা ম্যাপে চাপুন',
@@ -105,7 +140,10 @@
       finding: 'আপনার জায়গা খুঁজছি…',
       tapMap: 'জায়গা বাছতে ম্যাপে চাপুন',
       tiles: 'ইন্টারনেট নেই — ম্যাপের সংযোগ দরকার।',
-      destination: 'আপনার গন্তব্য'
+      destination: 'আপনার গন্তব্য',
+      centre: 'আমাকে কেন্দ্রে আনুন',
+      following: 'আপনার সঙ্গে চলছি',
+      north: 'উত্তর'
     }
   };
 
@@ -119,12 +157,19 @@
     LANG = (code === 'hi' || code === 'bn') ? code : 'en';
     var q = document.getElementById('q');
     if (q) { q.placeholder = t('search'); }
+    var c = document.getElementById('compass');
+    if (c) { c.title = t('north'); }
+    followButton();
     say(t('hint'));
   };
 
   var map = L.map('map', { zoomControl: false, attributionControl: true })
              .setView([20.5937, 78.9629], 5);
   L.control.zoom({ position: 'bottomright' }).addTo(map);
+  // A scale bar, the way every map on a phone has one: how long a finger's
+  // width on this screen really is.
+  L.control.scale({ position: 'bottomleft', metric: true, imperial: false })
+    .addTo(map);
 
   // Normal street map: roads, names and buildings are easy to see.
   var roads = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -144,9 +189,10 @@
 
   // The app builds this page inside a hidden tab, where the map measures
   // 0×0 and therefore draws nothing. Whenever it becomes visible or changes
-  // size, measure again so the road squares really load.
+  // size, measure again and put the walker back in the middle.
   function relayout() {
     try { map.invalidateSize(); } catch (e) {}
+    try { followMe(); } catch (e) {}
   }
   window.invalidate = relayout;
   window.addEventListener('resize', relayout);
@@ -162,12 +208,33 @@
 
   var pickMarker = null;
   var routeLine = null;
+  var routeEnd = null;
   var startMarker = null;
   var meMarker = null;
+  var accCircle = null;
+
+  // ---- following: the picture keeps the walker in view ----
+  var following = true;
+  var heading = null;       // compass: which way the phone is facing
+  var headingAt = 0;
+  var gpsHeading = null;    // from movement, when the compass is quiet
+  var lastFix = null;
+  var saidHere = false;
+  // Just after a route is drawn the whole walk is shown; following starts
+  // a moment later, so the overview is not gone before it is seen.
+  var overviewHold = 0;
 
   function pinIcon() {
     return L.divIcon({ className: '', html: '<div class="pin">📍</div>',
                        iconSize: [26, 26], iconAnchor: [13, 24] });
+  }
+
+  function meIcon() {
+    return L.divIcon({
+      className: 'me-icon',
+      html: '<div class="me"><div class="dir"></div><div class="dot"></div></div>',
+      iconSize: [44, 44], iconAnchor: [22, 22]
+    });
   }
 
   function say(text) {
@@ -179,12 +246,90 @@
     try { return (window.Android && Android.pick) ? Android : null; } catch (e) { return null; }
   }
 
+  function wrap360(d) { return ((d % 360) + 360) % 360; }
+
+  /**
+   * Which way to point the nose: the compass when it is fresh, the direction
+   * of travel when the compass is not, and true north when neither is known.
+   */
+  function paintHeading() {
+    var d = heading;
+    if (d === null || (Date.now() - headingAt) > 10000) { d = gpsHeading; }
+    if (d === null) { d = 0; }
+    d = wrap360(d);
+
+    if (meMarker) {
+      var el = meMarker.getElement();
+      var arrow = el ? el.querySelector('.dir') : null;
+      if (arrow) { arrow.style.transform = 'rotate(' + d + 'deg)'; }
+    }
+    var needle = document.getElementById('needle');
+    if (needle) { needle.style.transform = 'rotate(' + (-d) + 'deg)'; }
+  }
+
+  /** Solid while following, hollow once the map was dragged by hand. */
+  function followButton() {
+    var b = document.getElementById('myLoc');
+    if (!b) { return; }
+    if (following) { b.classList.add('on'); } else { b.classList.remove('on'); }
+    b.title = following ? t('following') : t('centre');
+    b.setAttribute('aria-label', b.title);
+  }
+
+  function target() {
+    if (pickMarker) { var p = pickMarker.getLatLng(); return [p.lat, p.lng]; }
+    if (routeEnd) { return routeEnd; }
+    return null;
+  }
+
+  /**
+   * Centre the picture where the walker is, and zoom so the place they are
+   * going to is on the same screen — a map you do not have to read to trust.
+   */
+  function followMe() {
+    if (!lastFix) { return; }
+    if (Date.now() < overviewHold) { return; }
+    var me = [lastFix.lat, lastFix.lng];
+    var dest = target();
+
+    // Walking a route: the walker stays in the middle at walking zoom, and
+    // the line ahead leads off the screen. The whole walk was already shown
+    // once, when the route was drawn.
+    if (routeLine) {
+      var z = map.getZoom();
+      if (!isFinite(z) || z < 17) { z = 17; }
+      if (z > 18) { z = 18; }
+      map.setView(me, z, { animate: false });
+      return;
+    }
+
+    // Only a place was chosen: you and where you are going, on one screen,
+    // however far apart they are.
+    if (dest) {
+      var b = L.latLngBounds([me, dest]);
+      map.fitBounds(b.pad(0.35), { maxZoom: 17, animate: false });
+      return;
+    }
+
+    var z2 = map.getZoom();
+    if (!isFinite(z2) || z2 < 17) { z2 = 17; }
+    if (z2 > 18) { z2 = 18; }
+    map.setView(me, z2, { animate: false });
+  }
+
   function chosen(name, lat, lng) {
     if (pickMarker) { map.removeLayer(pickMarker); }
+    // A new place means the old walk is over: its line and its start dot go.
+    if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
+    if (startMarker) { map.removeLayer(startMarker); startMarker = null; }
+    routeEnd = null;
     if (!name) { name = t('dropped'); }
     pickMarker = L.marker([lat, lng], { icon: pinIcon() }).addTo(map);
     pickMarker.bindPopup(name).openPopup();
     say(name);
+    // Choosing a place means looking at that place, not being pulled back.
+    following = false;
+    followButton();
     var a = bridge();
     if (a) { a.pick(name, lat, lng); }
   }
@@ -200,6 +345,12 @@
                                      : t('dropped');
       chosen(name, lat, lng);
     }).catch(function () {});
+  });
+
+  // A finger on the map is a question about somewhere else: stop following
+  // until the round button is tapped again.
+  map.on('dragstart', function () {
+    if (following) { following = false; followButton(); }
   });
 
   // The same name exists in many towns: always take the match nearest to the
@@ -258,14 +409,25 @@
   document.getElementById('q').addEventListener('keydown', function (e) {
     if (e.key === 'Enter') { e.preventDefault(); search(); }
   });
+
+  // The round button: back to me, and follow the walk again.
   document.getElementById('myLoc').addEventListener('click', function () {
+    following = true;
+    followButton();
+    followMe();
     var a = bridge();
     if (a && a.requestMyLocation) {
-      say(t('finding'));
+      if (!lastFix) { say(t('finding')); }
       a.requestMyLocation();
-    } else {
+    } else if (!lastFix) {
       say(t('tapMap'));
     }
+  });
+
+  document.getElementById('compass').addEventListener('click', function () {
+    following = true;
+    followButton();
+    followMe();
   });
 
   // Called from the app once a walking route is ready.
@@ -274,15 +436,32 @@
       var geo = typeof geoJsonText === 'string' ? JSON.parse(geoJsonText) : geoJsonText;
       if (routeLine) { map.removeLayer(routeLine); }
       if (startMarker) { map.removeLayer(startMarker); }
+      routeEnd = null;
+      var coords = (geo && geo.coordinates) ? geo.coordinates : [];
+      if (coords.length) {
+        var lastPt = coords[coords.length - 1];
+        routeEnd = [lastPt[1], lastPt[0]];
+      }
       routeLine = L.geoJSON(geo, {
         style: { color: '#14B8A6', weight: 7, opacity: 0.95, lineCap: 'round' }
       }).addTo(map);
       var b = routeLine.getBounds();
-      if (b.isValid()) { map.fitBounds(b, { padding: [40, 40] }); }
-      var first = geo.coordinates[0];
-      startMarker = L.circleMarker([first[1], first[0]], {
-        radius: 8, color: '#FFFFFF', weight: 3, fillColor: '#FF7B6B', fillOpacity: 1
-      }).addTo(map);
+      // The first look at a route shows the whole walk: you and where you
+      // are going, together.
+      // Instant, not slid into place: an interrupted animation would leave
+      // half the walk off the screen and the map looking broken.
+      if (b.isValid()) {
+        map.fitBounds(b, { padding: [50, 50], animate: false });
+        overviewHold = Date.now() + 2500;
+      }
+      var first = coords[0];
+      if (first) {
+        startMarker = L.circleMarker([first[1], first[0]], {
+          radius: 8, color: '#FFFFFF', weight: 3, fillColor: '#FF7B6B', fillOpacity: 1
+        }).addTo(map);
+      }
+      following = true;
+      followButton();
       say(t('routeReady'));
     } catch (e) { say(t('routeBad')); }
   };
@@ -291,24 +470,67 @@
     if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
     if (startMarker) { map.removeLayer(startMarker); startMarker = null; }
     if (pickMarker) { map.removeLayer(pickMarker); pickMarker = null; }
+    routeEnd = null;
     say(t('hint'));
   };
 
-  // The app calls this with the phone's own position: roads around you show up
-  // straight away, before any search.
-  window.setStart = function (lat, lng, name) {
-    if (meMarker) { map.removeLayer(meMarker); }
-    meMarker = L.circleMarker([lat, lng], {
-      radius: 9, color: '#FFFFFF', weight: 3, fillColor: '#2F80ED', fillOpacity: 1
-    }).addTo(map);
-    map.setView([lat, lng], 16);
-    say(name || t('here'));
+  /**
+   * The app calls this with the phone's own position: where you are, how
+   * accurate it is, which way you are moving, and how fast.
+   */
+  window.setStart = function (lat, lng, name, acc, bearing, speed) {
+    if (typeof lat !== 'number' || typeof lng !== 'number') { return; }
+    if (!isFinite(lat) || !isFinite(lng)) { return; }
+    lastFix = { lat: lat, lng: lng };
+
+    // How wide the guess is: a soft blue circle, so an approximate fix never
+    // looks like an exact one.
+    if (isFinite(acc) && acc > 0 && acc < 400) {
+      if (!accCircle) {
+        accCircle = L.circle([lat, lng], {
+          radius: acc, color: '#2F80ED', weight: 1, opacity: 0.45,
+          fillColor: '#2F80ED', fillOpacity: 0.10
+        }).addTo(map);
+      } else {
+        accCircle.setLatLng([lat, lng]).setRadius(acc);
+      }
+    }
+
+    // Walking is itself a compass, for a phone whose compass is asleep.
+    if (isFinite(bearing) && bearing >= 0 && (!speed || speed > 0.6)) {
+      gpsHeading = wrap360(bearing);
+    }
+
+    if (!meMarker) {
+      meMarker = L.marker([lat, lng], {
+        icon: meIcon(), zIndexOffset: 1000, interactive: false, keyboard: false
+      }).addTo(map);
+    } else {
+      meMarker.setLatLng([lat, lng]);
+    }
+    paintHeading();
+
+    if (following) { followMe(); }
+    if (!saidHere) { saidHere = true; if (name) { say(name); } }
+  };
+
+  /** The compass: the direction the phone is facing, in degrees from north. */
+  window.setHeading = function (deg) {
+    if (!isFinite(deg)) { return; }
+    heading = wrap360(deg);
+    headingAt = Date.now();
+    paintHeading();
   };
 
   window.setDestination = function (lat, lng, name) {
     chosen(name || t('destination'), lat, lng);
-    map.setView([lat, lng], 16);
+    following = true;
+    followButton();
+    followMe();
   };
+
+  followButton();
+  paintHeading();
 
   // Tell the app the map is alive, so it can send the current position.
   try {

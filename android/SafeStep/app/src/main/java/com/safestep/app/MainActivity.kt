@@ -1,6 +1,7 @@
 package com.safestep.app
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
@@ -63,6 +64,7 @@ class MainActivity : Activity() {
     private lateinit var cameraOverlay: DetectionOverlay
     private lateinit var cameraPlaceholder: TextView
     private lateinit var cameraStatus: TextView
+    private lateinit var cameraStatusBadge: TextView
     private lateinit var seenChips: TextView
 
     private lateinit var mapView: WebView
@@ -85,7 +87,7 @@ class MainActivity : Activity() {
     // The always-there dock, so the six things that matter are one thumb away
     // on every page.
     private lateinit var dockListen: Button
-    private lateinit var dockCamera: Button
+    private lateinit var dockCamera: TextView
     private lateinit var dockQuiet: Button
     private lateinit var dockAhead: Button
     private lateinit var dockWhere: Button
@@ -113,6 +115,17 @@ class MainActivity : Activity() {
     private var mapLoaded = false
     private var mapAskedForFix = false
     private var mapFixListener: LocationListener? = null
+
+    /** Which page is in front of the wearer. */
+    private var pageIndex = 0
+
+    /** The last compass reading, in degrees from north. */
+    private var mapHeading = 0f
+
+    /** The compass and the walking fix, awake only while the map is open. */
+    private var compass: Compass? = null
+    private var mapTrackListener: LocationListener? = null
+
     private var lastVolUpAt = 0L
     private var lastVolDownAt = 0L
 
@@ -151,6 +164,7 @@ class MainActivity : Activity() {
         cameraOverlay = findViewById(R.id.cameraOverlay)
         cameraPlaceholder = findViewById(R.id.cameraPlaceholder)
         cameraStatus = findViewById(R.id.cameraStatus)
+        cameraStatusBadge = findViewById(R.id.cameraStatusBadge)
         seenChips = findViewById(R.id.seenChips)
 
         mapView = findViewById(R.id.mapView)
@@ -279,6 +293,7 @@ class MainActivity : Activity() {
             mapView.onResume()
             pushMyLocationToMap()
         }
+        if (pageIndex == 2) startMapLive()
     }
 
     override fun onPause() {
@@ -300,6 +315,7 @@ class MainActivity : Activity() {
             previewOwner = null
         }
         stopMapFix()
+        stopMapLive()
         if (mapLoaded) mapView.onPause()
         // The ears close with the screen: no microphone in a pocket.
         voiceCommands?.stop()
@@ -322,6 +338,7 @@ class MainActivity : Activity() {
     }
 
     private fun showPage(index: Int) {
+        pageIndex = index
         pageHome.visibility = if (index == 0) View.VISIBLE else View.GONE
         pageSafe.visibility = if (index == 1) View.VISIBLE else View.GONE
         pageFoot.visibility = if (index == 2) View.VISIBLE else View.GONE
@@ -336,6 +353,10 @@ class MainActivity : Activity() {
             previewAttached = false
             main.postDelayed({ attachCamera() }, 60L)
         }
+
+        // The map is the only page that needs to know where it is and which
+        // way it is facing, so the sensors sleep on the other two.
+        if (index == 2) startMapLive() else stopMapLive()
 
         if (index == 2 && mapLoaded) {
             mapView.onResume()
@@ -397,7 +418,7 @@ class MainActivity : Activity() {
     private fun applyLanguage() {
         I18n.applyTo(window.decorView)
         updateLanguageButtons()
-        updateCameraButton(prefs.getBool(Prefs.CAMERA_ON, true))
+        updateCameraStatus(prefs.getBool(Prefs.CAMERA_ON, true))
         updateListenButton()
         updateDock()
         updateShortcutStatus()
@@ -741,7 +762,7 @@ class MainActivity : Activity() {
         setSwitch(R.id.swVoiceCommands, prefs.getBool(Prefs.VOICE_COMMANDS, true))
         setSwitch(R.id.swTorch, prefs.getBool(Prefs.TORCH, false))
         loadingSwitches = false
-        updateCameraButton(prefs.getBool(Prefs.CAMERA_ON, true))
+        updateCameraStatus(prefs.getBool(Prefs.CAMERA_ON, true))
     }
 
     private fun setSwitch(id: Int, checked: Boolean) {
@@ -755,7 +776,6 @@ class MainActivity : Activity() {
 
         findViewById<View>(R.id.homeOpenCamera).setOnClickListener { showPage(1) }
         findViewById<View>(R.id.homeOpenMap).setOnClickListener { showPage(2) }
-        findViewById<Button>(R.id.cameraToggleButton).setOnClickListener { toggleCamera() }
 
         langEn.setOnClickListener { chooseLanguage(I18n.EN) }
         langHi.setOnClickListener { chooseLanguage(I18n.HI) }
@@ -1140,8 +1160,8 @@ class MainActivity : Activity() {
             }
         }
 
-        // The eye, on or off, without hunting for a switch.
-        dockCamera.setOnClickListener { toggleCamera() }
+        // The eye is shown, not switched, here: the camera's state is read at
+        // a glance from any page, and changed on the camera page or by voice.
 
         // Silence, at once: the sentence stops and the room stops being heard.
         dockQuiet.setOnClickListener {
@@ -1264,9 +1284,14 @@ class MainActivity : Activity() {
         val cameraOn = prefs.getBool(Prefs.CAMERA_ON, true) &&
             prefs.getBool(Prefs.SAFESTEP_ON, true)
         dockCamera.text = I18n.t(if (cameraOn) "📷\nCamera on" else "📷\nCamera off")
+        dockCamera.setBackgroundResource(
+            if (cameraOn) R.drawable.bg_connect else R.drawable.bg_btn_soft
+        )
+        dockCamera.setTextColor(
+            Color.parseColor(if (cameraOn) "#FFFFFFFF" else "#FF55685B")
+        )
         dockCamera.contentDescription =
-            if (cameraOn) "Camera is on. Tap to turn it off."
-            else "Camera is off. Tap to turn it on."
+            if (cameraOn) "Camera is on." else "Camera is off."
 
     }
 
@@ -1471,7 +1496,7 @@ class MainActivity : Activity() {
         setSwitch(R.id.swCameraOn, on)
         loadingSwitches = false
 
-        updateCameraButton(on)
+        updateCameraStatus(on)
 
         updateDock()
 
@@ -1490,16 +1515,6 @@ class MainActivity : Activity() {
         cameraStatus.text = "Camera is off."
         cameraOverlay.clear()
         seenChips.visibility = View.GONE
-    }
-
-    /**
-     * The camera on or off from the home page, in one tap.
-     *
-     * The switch is a page away and the wearer should not have to find it:
-     * the same one tap asks, out loud, before the eye is opened or closed.
-     */
-    private fun toggleCamera() {
-        askCamera(!prefs.getBool(Prefs.CAMERA_ON, true))
     }
 
     /**
@@ -1532,11 +1547,33 @@ class MainActivity : Activity() {
         )
     }
 
-    /** The button always says what the camera is doing right now. */
-    private fun updateCameraButton(on: Boolean) {
-        findViewById<Button>(R.id.cameraToggleButton).text = I18n.t(
-            if (on) "📷  CAMERA IS ON — TAP TO TURN OFF"
-            else "📷  CAMERA IS OFF — TAP TO TURN ON"
+    /**
+     * The camera card says what the camera is doing, and nothing else.
+     *
+     * It is a status line, not a button: switching the eye is done on this
+     * page's switch or by voice, so a blind wearer is never one stray tap
+     * away from losing the camera.
+     */
+    private fun updateCameraStatus(on: Boolean) {
+        if (!::cameraStatusBadge.isInitialized) return
+        val granted = checkSelfPermission(Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+        val watching = on && prefs.getBool(Prefs.SAFESTEP_ON, true)
+        val text = when {
+            watching && granted -> "📷  Camera is on"
+            watching -> "📷  Camera is waiting for permission"
+            else -> "📷  Camera is off"
+        }
+        cameraStatusBadge.text = I18n.t(text)
+        cameraStatusBadge.contentDescription = I18n.t(text)
+        cameraStatusBadge.setTextColor(
+            Color.parseColor(
+                when {
+                    watching && granted -> "#FF20583A"
+                    watching -> "#FF8A5A18"
+                    else -> "#FF55685B"
+                }
+            )
         )
     }
 
@@ -1733,6 +1770,7 @@ class MainActivity : Activity() {
     private fun enterMapFullScreen() {
         if (mapFull) return
         mapFull = true
+        startMapLive()
         runCatching {
             mapFrame.removeView(mapView)
             mapFullSlot.addView(
@@ -1842,11 +1880,90 @@ class MainActivity : Activity() {
     }
 
     private fun pushMyLocationToMap() {
-        if (!mapLoaded) return
         val loc = bestLastLocation() ?: return
+        pushFix(loc)
+    }
+
+    /**
+     * One fresh fix on the map: where, how accurate, which way and how fast.
+     *
+     * The compass reading rides along, so the pointer starts out in the
+     * right direction even before the next sensor event arrives.
+     */
+    private fun pushFix(loc: Location) {
+        if (!mapLoaded) return
+        val bearing = if (loc.hasBearing()) loc.bearing.toDouble() else -1.0
+        val speed = if (loc.hasSpeed()) loc.speed.toDouble() else 0.0
         mapView.evaluateJavascript(
-            "setStart(${loc.latitude}, ${loc.longitude}, 'You are here')", null
+            "setStart(${loc.latitude}, ${loc.longitude}, '', " +
+                "${loc.accuracy.toDouble()}, $bearing, $speed, $mapHeading)",
+            null
         )
+    }
+
+    /**
+     * The map is on screen: the pointer turns with the phone and the picture
+     * follows the walk, the way a map on a phone is expected to.
+     *
+     * Both are started here and stopped when the page goes away, so neither
+     * the compass nor the GPS runs in a pocket.
+     */
+    private fun startMapLive() {
+        if (!resumed) return
+        startMapTracking()
+        val c = compass ?: Compass(this) { degrees ->
+            mapHeading = degrees
+            if (mapLoaded) {
+                mapView.evaluateJavascript("setHeading($degrees)", null)
+            }
+        }.also { compass = it }
+        c.start()
+    }
+
+    private fun stopMapLive() {
+        compass?.stop()
+        stopMapTracking()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startMapTracking() {
+        if (mapTrackListener != null) return
+        if (!resumed) return
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return
+        val lm = getSystemService(LOCATION_SERVICE) as? LocationManager ?: return
+
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) = pushFix(location)
+            override fun onProviderEnabled(provider: String) {}
+            override fun onProviderDisabled(provider: String) {}
+        }
+        mapTrackListener = listener
+        try {
+            if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                lm.requestLocationUpdates(
+                    LocationManager.GPS_PROVIDER, 1500L, 1f, listener,
+                    Looper.getMainLooper()
+                )
+            }
+            if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                lm.requestLocationUpdates(
+                    LocationManager.NETWORK_PROVIDER, 2500L, 3f, listener,
+                    Looper.getMainLooper()
+                )
+            }
+        } catch (e: Exception) {
+            mapTrackListener = null
+        }
+    }
+
+    private fun stopMapTracking() {
+        val listener = mapTrackListener ?: return
+        mapTrackListener = null
+        runCatching {
+            (getSystemService(LOCATION_SERVICE) as? LocationManager)?.removeUpdates(listener)
+        }
     }
 
     private fun requestMapLocation() {
@@ -1859,10 +1976,7 @@ class MainActivity : Activity() {
         mapAskedForFix = true
         val listener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
-                mapView.evaluateJavascript(
-                    "setStart(${location.latitude}, ${location.longitude}, 'You are here')",
-                    null
-                )
+                pushFix(location)
                 stopMapFix()
             }
 
@@ -2012,6 +2126,7 @@ class MainActivity : Activity() {
                 // The camera does not depend on the location answer.
                 cameraTries = 0
                 attachCamera()
+                updateCameraStatus(prefs.getBool(Prefs.CAMERA_ON, true))
                 requestMapLocation()
                 // The ears come back on their own once the microphone is
                 // allowed.
@@ -2021,6 +2136,7 @@ class MainActivity : Activity() {
             REQ_CAMERA -> {
                 cameraTries = 0
                 attachCamera()
+                updateCameraStatus(prefs.getBool(Prefs.CAMERA_ON, true))
             }
 
             REQ_MIC -> {

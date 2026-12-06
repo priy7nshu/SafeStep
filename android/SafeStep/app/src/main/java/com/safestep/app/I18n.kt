@@ -143,12 +143,30 @@ object I18n {
      * to English (or between Hindi and Bangla) always works, even after the
      * app has changed some of those words by itself.
      */
+    /**
+     * The English behind a sentence that is already translated.
+     *
+     * A page can be seen for the first time when the app is in Hindi: the
+     * camera card, for one, is filled in before the first translation pass,
+     * so there is no English stored on it yet. Looking the sentence up in
+     * this table is what still lets it come back to English when the
+     * language is changed back.
+     */
+    private val reverse: Map<String, String> by lazy {
+        val map = HashMap<String, String>()
+        for ((en, pair) in P) {
+            map[pair.first] = en
+            map[pair.second] = en
+        }
+        map
+    }
+
     fun applyTo(root: View, forLang: String = lang) {
         if (root is EditText) {
             val hint = root.hint?.toString().orEmpty()
             val stored = root.tag as? String
             val original = when {
-                stored == null -> hint
+                stored == null -> reverse[hint] ?: hint
                 hint == translate(stored, forLang) -> stored
                 else -> hint
             }
@@ -161,7 +179,7 @@ object I18n {
             val current = root.text?.toString().orEmpty()
             val stored = root.tag as? String
             val original = when {
-                stored == null -> current
+                stored == null -> reverse[current] ?: current
                 current == translate(stored, forLang) -> stored
                 // Something the app said itself since the last pass. If it is
                 // already in Hindi or Bangla it came through this table, so
@@ -219,10 +237,10 @@ object I18n {
         "Walk somewhere" to p("कहीं चलें", "কোথাও হাঁটুন"),
 
         // ---- camera ----
-        "📷  CAMERA IS ON — TAP TO TURN OFF" to
-            p("📷  कैमरा चालू है — बंद करने के लिए दबाएँ", "📷  ক্যামেরা চালু — বন্ধ করতে চাপুন"),
-        "📷  CAMERA IS OFF — TAP TO TURN ON" to
-            p("📷  कैमरा बंद है — चालू करने के लिए दबाएँ", "📷  ক্যামেরা বন্ধ — চালু করতে চাপুন"),
+        "📷  Camera is on" to p("📷  कैमरा चालू है", "📷  ক্যামেরা চালু আছে"),
+        "📷  Camera is off" to p("📷  कैमरा बंद है", "📷  ক্যামেরা বন্ধ আছে"),
+        "📷  Camera is waiting for permission" to
+            p("📷  कैमरा अनुमति का इंतज़ार कर रहा है", "📷  ক্যামেরা অনুমতির অপেক্ষায়"),
         "Camera is off." to p("कैमरा बंद है।", "ক্যামেরা বন্ধ আছে।"),
         "📷\n\nCamera is paused.\nTurn it on below." to
             p("📷\n\nकैमरा रुका है।\nनीचे से चालू करें।", "📷\n\nক্যামেরা থেমে আছে।\nনিচ থেকে চালু করুন।"),

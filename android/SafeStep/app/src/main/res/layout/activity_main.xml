@@ -395,17 +395,19 @@
                         </LinearLayout>
                     </LinearLayout>
 
-                    <!-- The camera itself, on or off in one tap: no page, no switch hunt. -->
-                    <Button
-                        android:id="@+id/cameraToggleButton"
+                    <!-- The camera's state, plainly: on or off, nothing to press. -->
+                    <TextView
+                        android:id="@+id/cameraStatusBadge"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:background="@drawable/bg_btn_soft"
-                        android:minHeight="66dp"
-                        android:text="📷  CAMERA IS ON — TAP TO TURN OFF"
-                        android:textAllCaps="false"
-                        android:textColor="#FF182A1E"
+                        android:background="@drawable/bg_soft_card"
+                        android:gravity="center_vertical"
+                        android:minHeight="62dp"
+                        android:paddingStart="18dp"
+                        android:paddingEnd="18dp"
+                        android:text="📷  Camera is on"
+                        android:textColor="#FF20583A"
                         android:textSize="15sp"
                         android:textStyle="bold" />
 
@@ -1190,17 +1192,18 @@
                     android:textSize="13sp"
                     android:textStyle="bold" />
 
-                <Button
+                <!-- State, not a switch: the camera says whether it is on. -->
+                <TextView
                     android:id="@+id/dockCamera"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_margin="3dp"
                     android:layout_weight="1"
                     android:background="@drawable/bg_btn_soft"
-                    android:contentDescription="Camera on or off"
+                    android:contentDescription="Camera is on"
+                    android:gravity="center"
                     android:minHeight="62dp"
-                    android:text="📷&#10;Camera"
-                    android:textAllCaps="false"
+                    android:text="📷&#10;Camera on"
                     android:textColor="#FF182A1E"
                     android:textSize="13sp"
                     android:textStyle="bold" />

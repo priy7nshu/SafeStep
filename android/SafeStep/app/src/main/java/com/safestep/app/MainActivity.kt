@@ -3,7 +3,9 @@ package com.safestep.app
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.bluetooth.BluetoothAdapter
 import android.app.AlertDialog
+import android.bluetooth.BluetoothManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -110,6 +112,9 @@ class MainActivity : Activity() {
     private var previewPolls = 0
     private var previewPolling = false
     private var askedBackgroundLocation = false
+
+    /** True while a connect tap is waiting for Bluetooth to be switched on. */
+    private var connectAfterBluetooth = false
 
     /** True while this screen is really in front of the wearer. */
     private var resumed = false
@@ -1001,6 +1006,11 @@ class MainActivity : Activity() {
     //  Connect / disconnect
     // ---------------------------------------------------------
     private fun onConnectTapped() {
+        // The glasses speak Bluetooth, so the radio has to be on first. It is
+        // not switched on behind the wearer's back: Android's own allow-window
+        // is shown, and the moment it is allowed the search starts by itself.
+        if (!bluetoothReady()) return
+
         val service = svc()
         if (service == null) {
             ensurePermissions()
@@ -1014,6 +1024,58 @@ class MainActivity : Activity() {
             homeStatus.text = "Looking for the glasses…"
             focusStatus.text = "Looking for the glasses…"
         }
+    }
+
+    /**
+     * Is the radio on — and if not, may it be switched on?
+     *
+     * Returns true only when Bluetooth is already running. Otherwise it asks
+     * for the nearby-devices permission if that is missing, then opens the
+     * system window that turns Bluetooth on, which is the only way an app is
+     * allowed to do it on modern Android. A connect tap is remembered, so
+     * allowing the window carries straight on into the search.
+     */
+    private fun bluetoothReady(): Boolean {
+        val adapter = (getSystemService(BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+        if (adapter == null) {
+            speakLoud("This phone does not have Bluetooth.")
+            return false
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) !=
+                PackageManager.PERMISSION_GRANTED ||
+                checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) !=
+                PackageManager.PERMISSION_GRANTED)
+        ) {
+            connectAfterBluetooth = true
+            requestPermissions(
+                arrayOf(
+                    Manifest.permission.BLUETOOTH_CONNECT,
+                    Manifest.permission.BLUETOOTH_SCAN
+                ),
+                REQ_BT_PERMISSION
+            )
+            speakLoud("Allow nearby devices so I can turn Bluetooth on.")
+            return false
+        }
+
+        if (adapter.isEnabled) return true
+
+        connectAfterBluetooth = true
+        homeStatus.text = I18n.t("Bluetooth is off. Turn it on to connect.")
+        focusStatus.text = I18n.t("Bluetooth is off. Turn it on to connect.")
+        speakLoud("Bluetooth is off. Turn it on to connect your glasses.")
+        try {
+            startActivityForResult(
+                Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE),
+                REQ_BLUETOOTH
+            )
+        } catch (e: Exception) {
+            connectAfterBluetooth = false
+            speakLoud("Bluetooth could not be turned on. Turn it on in Settings.")
+        }
+        return false
     }
 
     /**
@@ -1535,8 +1597,13 @@ class MainActivity : Activity() {
             }
 
             has("connect", "glasses") -> {
-                onConnectTapped()
-                speak("Looking for the glasses.")
+                if (svc()?.isConnected() == true) {
+                    speak("The glasses are already connected.")
+                } else {
+                    // Bluetooth off, or permission missing: this asks for it
+                    // out loud and on screen, then carries on by itself.
+                    onConnectTapped()
+                }
                 return true
             }
 
@@ -2207,6 +2274,30 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+
+        // The Bluetooth window came back. Whether it was allowed, or the
+        // wearer switched the radio on some other way, connect straight away.
+        if (requestCode == REQ_BLUETOOTH) {
+            val adapter = runCatching {
+                (getSystemService(BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+            }.getOrNull()
+            val on = runCatching { adapter?.isEnabled == true }.getOrDefault(false) ||
+                resultCode == RESULT_OK
+            val wanted = connectAfterBluetooth
+            connectAfterBluetooth = false
+            if (on) {
+                if (wanted) {
+                    speakLoud("Bluetooth is on. Looking for the glasses.")
+                    main.postDelayed({ onConnectTapped() }, 600L)
+                }
+            } else {
+                homeStatus.text = I18n.t("Not connected yet")
+                focusStatus.text = I18n.t("Glasses are off right now")
+                speakLoud("Bluetooth stays off. I cannot find the glasses without it.")
+            }
+            return
+        }
+
         if (requestCode != REQ_SPEECH) return
         if (resultCode != RESULT_OK) return
         val spoken = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
@@ -2312,6 +2403,21 @@ class MainActivity : Activity() {
                 cameraTries = 0
                 attachCamera()
             }
+
+            REQ_BT_PERMISSION -> {
+                val allowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                    (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) ==
+                        PackageManager.PERMISSION_GRANTED &&
+                        checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) ==
+                        PackageManager.PERMISSION_GRANTED)
+                if (allowed && connectAfterBluetooth) {
+                    // Now the system's own Bluetooth window can be opened.
+                    onConnectTapped()
+                } else if (!allowed) {
+                    connectAfterBluetooth = false
+                    speakLoud("Bluetooth permission is needed to find the glasses.")
+                }
+            }
         }
     }
 
@@ -2334,5 +2440,7 @@ class MainActivity : Activity() {
         private const val REQ_SPEECH = 203
         private const val REQ_CAMERA = 204
         private const val REQ_MIC = 205
+        private const val REQ_BLUETOOTH = 206
+        private const val REQ_BT_PERMISSION = 207
     }
 }

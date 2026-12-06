@@ -399,6 +399,31 @@ object I18n {
             p("हाँ या नहीं कहें, या नीचे दबाएँ।", "হ্যাঁ বা না বলুন, বা নিচে চাপুন।"),
         "YES" to p("हाँ", "হ্যাঁ"),
         "NO" to p("नहीं", "না"),
+
+        // ---- Bluetooth, on the way to the glasses ----
+        "Bluetooth is off. Turn it on to connect." to
+            p("ब्लूटूथ बंद है। जोड़ने के लिए चालू करें।", "ব্লুটুথ বন্ধ। যুক্ত করতে চালু করুন।"),
+        "This phone does not have Bluetooth." to
+            p("इस फ़ोन में ब्लूटूथ नहीं है।", "এই ফোনে ব্লুটুথ নেই।"),
+        "Allow nearby devices so I can turn Bluetooth on." to
+            p("ब्लूटूथ चालू करने के लिए पास के डिवाइस की अनुमति दें।",
+              "ব্লুটুথ চালু করতে কাছের ডিভাইসের অনুমতি দিন।"),
+        "Bluetooth is off. Turn it on to connect your glasses." to
+            p("ब्लूटूथ बंद है। चश्मा जोड़ने के लिए इसे चालू करें।",
+              "ব্লুটুথ বন্ধ। চশমা যুক্ত করতে এটি চালু করুন।"),
+        "Bluetooth could not be turned on. Turn it on in Settings." to
+            p("ब्लूटूथ चालू नहीं हो सका। इसे सेटिंग्स में चालू करें।",
+              "ব্লুটুথ চালু করা যায়নি। সেটিংসে চালু করুন।"),
+        "Bluetooth is on. Looking for the glasses." to
+            p("ब्लूटूथ चालू है। चश्मा ढूँढ रहा हूँ।", "ব্লুটুথ চালু। চশমা খুঁজছি।"),
+        "Bluetooth stays off. I cannot find the glasses without it." to
+            p("ब्लूटूथ बंद ही रहेगा। इसके बिना चश्मा नहीं मिलेगा।",
+              "ব্লুটুথ বন্ধই থাকবে। এটি ছাড়া চশমা পাওয়া যাবে না।"),
+        "Bluetooth permission is needed to find the glasses." to
+            p("चश्मा ढूँढने के लिए ब्लूटूथ की अनुमति चाहिए।",
+              "চশমা খুঁজতে ব্লুটুথের অনুমতি দরকার।"),
+        "The glasses are already connected." to
+            p("चश्मा पहले से जुड़ा है।", "চশমা আগেই যুক্ত আছে।"),
         "Nothing changed." to p("कुछ नहीं बदला।", "কিছুই বদলায়নি।"),
         "Listening." to p("सुन रहा हूँ।", "শুনছি।"),
         "Listening. Say, where am I." to p("सुन रहा हूँ। कहें, मैं कहाँ हूँ।", "শুনছি। বলুন, আমি কোথায়।"),

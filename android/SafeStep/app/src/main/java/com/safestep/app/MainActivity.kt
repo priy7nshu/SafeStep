@@ -314,6 +314,11 @@ class MainActivity : Activity() {
             previewAttached = false
             previewOwner = null
         }
+        // A question left on screen while the app is away is stale, and an
+        // old window must never outlive the thing it was asking about.
+        waiting = null
+        main.removeCallbacks(answerTimeout)
+        dismissConfirmDialog()
         stopMapFix()
         stopMapLive()
         if (mapLoaded) mapView.onPause()
@@ -323,6 +328,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        dismissConfirmDialog()
         main.removeCallbacksAndMessages(null)
         voiceCommands?.stop()
         runCatching { fallbackVoice?.shutdown() }
@@ -1207,9 +1213,10 @@ class MainActivity : Activity() {
      * A tap on something big is only a question until the wearer says yes.
      *
      * An accidental tap on the camera, the master switch or the flashlight
-     * is much easier to make than to notice, so the app asks out loud, opens
-     * the ears for the answer, and waits. "Yes" does it, "no" leaves
-     * everything exactly as it was, and silence changes nothing.
+     * is much easier to make than to notice, so the app asks out loud and on
+     * the screen at the same time, then waits. "Yes" does it, "no" leaves
+     * everything exactly as it was, and silence changes nothing. The ear and
+     * the two big buttons are the same answer, whichever comes first.
      */
     private data class Waiting(
         val question: String,
@@ -1220,10 +1227,14 @@ class MainActivity : Activity() {
     private var waiting: Waiting? = null
     private var missedAnswers = 0
 
+    /** The window that shows the same yes/no question as big buttons. */
+    private var confirmDialog: AlertDialog? = null
+
     private val answerTimeout = Runnable {
         if (waiting != null) {
             waiting = null
             missedAnswers = 0
+            dismissConfirmDialog()
         }
     }
 
@@ -1239,8 +1250,103 @@ class MainActivity : Activity() {
         updateListenButton()
         updateDock()
         speakLoud(question)
+        showConfirmDialog(question)
         if (prefs.getBool(Prefs.VOICE_COMMANDS, true)) voiceCommands?.listenNow()
         main.postDelayed(answerTimeout, 20_000L)
+    }
+
+    /**
+     * The question on screen as well as in the ear.
+     *
+     * A sighted helper can tap while a blind wearer says "yes": both answers
+     * go to the same waiting question, and whichever comes first closes the
+     * window, so nothing can be answered twice or applied twice.
+     */
+    private fun showConfirmDialog(question: String) {
+        dismissConfirmDialog()
+        val density = resources.displayMetrics.density
+        val pad = (22 * density).toInt()
+
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+            setBackgroundResource(R.drawable.bg_card)
+        }
+
+        box.addView(TextView(this).apply {
+            text = I18n.t(question)
+            textSize = 21f
+            setTextColor(Color.parseColor("#FF182A1E"))
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            // TalkBack reads the question as soon as the window opens.
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE
+        })
+
+        box.addView(TextView(this).apply {
+            text = I18n.t("Say yes or no, or tap a button.")
+            textSize = 14f
+            setTextColor(Color.parseColor("#FF55685B"))
+            setPadding(0, (10 * density).toInt(), 0, 0)
+        })
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, (18 * density).toInt(), 0, 0)
+        }
+
+        // No first: the safe answer is the easy one to reach.
+        row.addView(Button(this).apply {
+            text = I18n.t("NO")
+            isAllCaps = false
+            textSize = 17f
+            setTextColor(Color.parseColor("#FF182A1E"))
+            setBackgroundResource(R.drawable.bg_btn_soft)
+            minHeight = (64 * density).toInt()
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            ).apply { marginEnd = (8 * density).toInt() }
+            setOnClickListener { resolveAnswer(false) }
+        })
+
+        row.addView(Button(this).apply {
+            text = I18n.t("YES")
+            isAllCaps = false
+            textSize = 17f
+            setTextColor(Color.WHITE)
+            setBackgroundResource(R.drawable.bg_connect)
+            minHeight = (64 * density).toInt()
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            )
+            setOnClickListener { resolveAnswer(true) }
+        })
+        box.addView(row)
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(box)
+            .create()
+        dialog.setCanceledOnTouchOutside(false)
+        // Back, or a tap outside, is a "no": nothing changes silently.
+        dialog.setOnCancelListener { resolveAnswer(false) }
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        confirmDialog = dialog
+        dialog.show()
+    }
+
+    private fun dismissConfirmDialog() {
+        val dialog = confirmDialog ?: return
+        confirmDialog = null
+        runCatching { dialog.dismiss() }
+    }
+
+    /** One place where either answer — spoken or tapped — is acted on once. */
+    private fun resolveAnswer(yes: Boolean) {
+        val question = waiting ?: return
+        waiting = null
+        missedAnswers = 0
+        main.removeCallbacks(answerTimeout)
+        dismissConfirmDialog()
+        if (yes) question.onYes() else question.onNo()
     }
 
     /**
@@ -1248,7 +1354,7 @@ class MainActivity : Activity() {
      * Returns null when nothing was asked.
      */
     private fun answerPending(words: Set<String>): Boolean? {
-        val question = waiting ?: return null
+        if (waiting == null) return null
 
         val yes = words.any { it in YES_WORDS }
         val no = words.any { it in NO_WORDS }
@@ -1259,16 +1365,12 @@ class MainActivity : Activity() {
                 speakLoud("Say yes to confirm, or no to cancel.")
                 return true
             }
-            waiting = null
-            main.removeCallbacks(answerTimeout)
             speakLoud("Nothing changed.")
-            question.onNo()
+            resolveAnswer(false)
             return true
         }
 
-        waiting = null
-        main.removeCallbacks(answerTimeout)
-        if (yes) question.onYes() else question.onNo()
+        resolveAnswer(yes)
         return true
     }
 

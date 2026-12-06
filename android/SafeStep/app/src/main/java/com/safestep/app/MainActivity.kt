@@ -767,6 +767,7 @@ class MainActivity : Activity() {
         setSwitch(R.id.swTriggerShake, prefs.getBool(Prefs.TRIGGER_SHAKE, true))
         setSwitch(R.id.swVoiceCommands, prefs.getBool(Prefs.VOICE_COMMANDS, true))
         setSwitch(R.id.swTorch, prefs.getBool(Prefs.TORCH, false))
+        setSwitch(R.id.swTorchAuto, prefs.getBool(Prefs.TORCH_AUTO, false))
         loadingSwitches = false
         updateCameraStatus(prefs.getBool(Prefs.CAMERA_ON, true))
     }
@@ -948,6 +949,28 @@ class MainActivity : Activity() {
                     speakLoud(
                         if (checked) "The flashlight stays off."
                         else "The flashlight stays on."
+                    )
+                }
+            )
+        }
+
+        // The same light, but switched by the light sensor. It asks first,
+        // like every other big change, and the ears or the buttons answer.
+        findViewById<Switch>(R.id.swTorchAuto).setOnCheckedChangeListener { _, checked ->
+            if (loadingSwitches) return@setOnCheckedChangeListener
+            val now = prefs.getBool(Prefs.TORCH_AUTO, false)
+            if (checked == now) return@setOnCheckedChangeListener
+            loadingSwitches = true
+            setSwitch(R.id.swTorchAuto, now)
+            loadingSwitches = false
+            confirmThen(
+                if (checked) "Should I turn the flashlight on by itself in the dark?"
+                else "Should I stop turning the flashlight on by itself?",
+                onYes = { setAutoTorch(checked) },
+                onNo = {
+                    speakLoud(
+                        if (checked) "The flashlight stays manual."
+                        else "The flashlight still comes on in the dark."
                     )
                 }
             )
@@ -1693,6 +1716,25 @@ class MainActivity : Activity() {
                 worked -> "Flashlight off."
                 else -> "The flashlight is not ready yet."
             }
+        )
+    }
+
+    /**
+     * The flashlight that comes on by itself in a dark street or at night.
+     *
+     * It waits a few seconds of real darkness before lighting up and a long
+     * stretch of daylight before going out, so shadows and headlights do not
+     * make it blink. Switching the flashlight by hand always overrides it.
+     */
+    private fun setAutoTorch(on: Boolean) {
+        prefs.setBool(Prefs.TORCH_AUTO, on)
+        loadingSwitches = true
+        setSwitch(R.id.swTorchAuto, on)
+        loadingSwitches = false
+        CameraSafetyService.get()?.refreshAutoTorch()
+        speak(
+            if (on) "Auto flashlight on. It will light up in the dark."
+            else "Auto flashlight off."
         )
     }
 

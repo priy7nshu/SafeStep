@@ -114,8 +114,22 @@ class CameraSafetyService : LifecycleService() {
     fun describeAhead(): String = runCatching { brain.describeAhead() }
         .getOrDefault("The camera is not ready yet.")
 
-    /** Turns the phone light on or off. Useful at night, and for sighted users. */
+    /**
+     * Turns the phone light on or off by hand.
+     *
+     * A person on the switch always wins: switching it off in the dark also
+     * stops the automatic light from switching it straight back on.
+     */
     fun setTorch(on: Boolean): Boolean {
+        // Only a light switched off in the dark needs blocking; doing it in
+        // daylight would quietly disable the automatic light until morning.
+        autoBlocked = !on && autoTorch?.isDark() == true
+        autoLit = false
+        autoTries = 0
+        return switchTorch(on)
+    }
+
+    private fun switchTorch(on: Boolean): Boolean {
         val current = camera ?: return false
         return try {
             current.cameraControl.enableTorch(on)
@@ -124,6 +138,91 @@ class CameraSafetyService : LifecycleService() {
             Log.w(TAG, "The flashlight could not be switched", e)
             false
         }
+    }
+
+    // ---------------------------------------------------------
+    //  The light that comes on by itself
+    // ---------------------------------------------------------
+    /** True when the automatic light is the one that lit the torch. */
+    private var autoLit = false
+
+    /** True when the torch was switched off by hand in the dark. */
+    private var autoBlocked = false
+
+    private var autoTries = 0
+    private var autoTorch: AutoTorch? = null
+
+    /** Called when the auto-flashlight switch on the camera page changes. */
+    fun refreshAutoTorch() {
+        autoTries = 0
+        if (prefs.getBool(Prefs.TORCH_AUTO, false)) {
+            startAutoTorch()
+            return
+        }
+        autoTorch?.stop()
+        autoTorch = null
+        autoBlocked = false
+        if (autoLit) {
+            autoLit = false
+            switchTorch(false)
+        }
+    }
+
+    private fun startAutoTorch() {
+        if (!prefs.getBool(Prefs.TORCH_AUTO, false)) return
+        val watcher = autoTorch ?: AutoTorch(this) { dark -> onDark(dark) }
+            .also { autoTorch = it }
+        watcher.start()
+    }
+
+    /**
+     * The light sensor changed its mind.
+     *
+     * Only a real change is acted on: dark for a few seconds lights the road,
+     * and daylight for longer puts the light out again. A flashlight switched
+     * on by hand stays on, and one switched off by hand stays off until the
+     * light comes back.
+     */
+    private fun onDark(dark: Boolean) {
+        if (!prefs.getBool(Prefs.TORCH_AUTO, false)) return
+
+        if (!dark) {
+            autoBlocked = false
+            autoTries = 0
+            if (autoLit) {
+                autoLit = false
+                if (switchTorch(false)) {
+                    statusListener?.invoke("the light is back — flashlight off")
+                    updateNotification("Watching the road ahead")
+                }
+            }
+            return
+        }
+
+        if (autoLit || autoBlocked) return
+        if (prefs.getBool(Prefs.TORCH, false)) return
+
+        if (switchTorch(true)) {
+            autoLit = true
+            autoTries = 0
+            statusListener?.invoke("dark here — flashlight on")
+            updateNotification("Dark street — flashlight on")
+            return
+        }
+
+        // The camera may still be opening. Try again while it is still dark,
+        // but only for a little while: a camera that never opens must not
+        // leave a timer ticking all night.
+        if (autoTries >= 10) return
+        autoTries++
+        main.postDelayed({
+            val watcher = autoTorch
+            if (watcher != null && watcher.isDark() && !autoLit && !autoBlocked &&
+                prefs.getBool(Prefs.TORCH_AUTO, false)
+            ) {
+                onDark(true)
+            }
+        }, 3_000L)
     }
 
     private var previewSurface: Preview.SurfaceProvider? = null
@@ -224,6 +323,7 @@ class CameraSafetyService : LifecycleService() {
         if (prefs.getBool(Prefs.TORCH, false)) {
             main.postDelayed({ setTorch(true) }, 2000L)
         }
+        startAutoTorch()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -233,6 +333,8 @@ class CameraSafetyService : LifecycleService() {
 
     override fun onDestroy() {
         inst = null
+        autoTorch?.stop()
+        autoTorch = null
         runCatching { provider?.unbindAll() }
         provider = null
         runCatching { brain.stop() }
@@ -459,6 +561,10 @@ class CameraSafetyService : LifecycleService() {
                 statusListener?.invoke("watching the road")
                 updateNotification("Watching the road ahead")
                 if (prefs.getBool(Prefs.TORCH, false)) setTorch(true)
+                if (prefs.getBool(Prefs.TORCH_AUTO, false)) {
+                    startAutoTorch()
+                    if (autoTorch?.isDark() == true) onDark(true)
+                }
             } else if (provider != null) {
                 retryCamera()
             }
@@ -594,6 +700,10 @@ class CameraSafetyService : LifecycleService() {
             updateNotification("Watching the road ahead")
             Log.i(TAG, "Camera bound, picture=$previewBound")
             if (prefs.getBool(Prefs.TORCH, false)) setTorch(true)
+            if (prefs.getBool(Prefs.TORCH_AUTO, false)) {
+                startAutoTorch()
+                if (autoTorch?.isDark() == true) onDark(true)
+            }
         } else {
             retryCamera()
         }

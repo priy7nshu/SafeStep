@@ -287,6 +287,8 @@ object I18n {
         "Traffic lights and walls (uses internet)" to
             p("ट्रैफ़िक लाइट और दीवार (इंटरनेट चाहिए)", "ট্রাফিক লাইট ও দেয়াল (ইন্টারনেট লাগে)"),
         "Flashlight (for dark streets)" to p("टॉर्च (अंधेरी गली के लिए)", "টর্চ (অন্ধকার গলির জন্য)"),
+        "Flashlight by itself in the dark" to
+            p("अंधेरे में टॉर्च अपने आप", "অন্ধকারে টর্চ নিজে থেকে"),
         "Learn as I walk (sharper every day)" to
             p("चलते-चलते सीखता है (रोज़ बेहतर)", "চলতে চলতে শেখে (প্রতিদিন আরও ভালো)"),
         "Vehicles" to p("गाड़ियाँ", "যানবাহন"),
@@ -381,6 +383,16 @@ object I18n {
         "The flashlight stays off." to p("टॉर्च बंद ही रहेगी।", "টর্চ বন্ধই থাকবে।"),
         "The flashlight stays on." to p("टॉर्च चालू ही रहेगी।", "টর্চ চালুই থাকবে।"),
         "The flashlight is not ready yet." to p("टॉर्च अभी तैयार नहीं है।", "টর্চ এখনও তৈরি নয়।"),
+        "Should I turn the flashlight on by itself in the dark?" to
+            p("अंधेरे में टॉर्च अपने आप चालू करूँ?", "অন্ধকারে টর্চ নিজে থেকে চালু করব?"),
+        "Should I stop turning the flashlight on by itself?" to
+            p("टॉर्च को अपने आप चालू करना बंद करूँ?", "টর্চ নিজে থেকে চালু করা বন্ধ করব?"),
+        "Auto flashlight on. It will light up in the dark." to
+            p("टॉर्च अपने आप चालू। अंधेरे में जल जाएगी।", "টর্চ নিজে থেকে চালু। অন্ধকারে জ্বলে উঠবে।"),
+        "Auto flashlight off." to p("टॉर्च अपने आप बंद।", "টর্চ নিজে থেকে বন্ধ।"),
+        "The flashlight stays manual." to p("टॉर्च हाथ से ही चलेगी।", "টর্চ হাতে চালুই থাকবে।"),
+        "The flashlight still comes on in the dark." to
+            p("टॉर्च अंधेरे में फिर भी चालू होगी।", "টর্চ অন্ধকারে তবু চালু হবে।"),
         "Say yes to confirm, or no to cancel." to
             p("हाँ कहें तो हो जाएगा, नहीं कहें तो नहीं।", "হ্যাঁ বললে হবে, না বললে হবে না।"),
         "Say yes or no, or tap a button." to

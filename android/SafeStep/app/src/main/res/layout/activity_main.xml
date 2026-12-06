@@ -768,6 +768,18 @@
                             android:thumbTint="#FF2F7D4F"
                             android:trackTint="#662F7D4F" />
 
+                        <!-- Comes on by itself in a dark street or at night. -->
+                        <Switch
+                            android:id="@+id/swTorchAuto"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="64dp"
+                            android:text="Flashlight by itself in the dark"
+                            android:textColor="#FF182A1E"
+                            android:textSize="16sp"
+                            android:thumbTint="#FF2F7D4F"
+                            android:trackTint="#662F7D4F" />
+
                         <Switch
                             android:id="@+id/swSmartLearn"
                             android:layout_width="match_parent"

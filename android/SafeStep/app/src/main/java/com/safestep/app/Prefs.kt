@@ -73,6 +73,9 @@ class Prefs(context: Context) {
         // Camera torch, for a sighted helper and for a dark street
         const val TORCH = "torch"
 
+        // The same light, but switched by the light sensor in a dark place
+        const val TORCH_AUTO = "torch_auto"
+
         // The optional Google key is a helper's job, not the wearer's.
         const val ADVANCED_OPEN = "advanced_open"
 

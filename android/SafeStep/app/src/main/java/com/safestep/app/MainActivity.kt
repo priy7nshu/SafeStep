@@ -278,6 +278,14 @@ class MainActivity : Activity() {
         attachTries = 0
         cameraTries = 0
         attachService()
+
+        // Back from the Bluetooth window, or from Settings where the radio was
+        // switched on by hand: carry on with the connect that was waiting.
+        if (connectAfterBluetooth && bluetoothOn()) {
+            connectAfterBluetooth = false
+            main.postDelayed({ onConnectTapped() }, 400L)
+        }
+
         ensurePermissions()
         val listening = prefs.getBool(Prefs.VOICE_COMMANDS, true)
         // Opening the app does not open the microphone. It waits until the
@@ -1072,11 +1080,72 @@ class MainActivity : Activity() {
                 Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE),
                 REQ_BLUETOOTH
             )
+            // A few phones answer this request without ever showing the
+            // window. If this screen is still in front a moment later, nothing
+            // opened: show our own window instead of leaving the tap silent.
+            main.postDelayed({
+                if (connectAfterBluetooth && resumed && hasWindowFocus() && !bluetoothOn()) {
+                    showBluetoothOffDialog()
+                }
+            }, 1200L)
         } catch (e: Exception) {
             connectAfterBluetooth = false
             speakLoud("Bluetooth could not be turned on. Turn it on in Settings.")
+            showBluetoothOffDialog()
         }
         return false
+    }
+
+    /** Is the radio on right now? Safe even when the permission is missing. */
+    private fun bluetoothOn(): Boolean = runCatching {
+        (getSystemService(BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter?.isEnabled == true
+    }.getOrDefault(false)
+
+    /**
+     * The last way in when the system window would not open: a plain, large
+     * dialog that takes the wearer straight to the Bluetooth switch.
+     */
+    private fun showBluetoothOffDialog() {
+        if (isFinishing || isDestroyed) return
+        AlertDialog.Builder(this)
+            .setTitle(I18n.t("Bluetooth is off"))
+            .setMessage(I18n.t("Turn Bluetooth on so SafeStep can look for your glasses."))
+            .setPositiveButton(I18n.t("OPEN BLUETOOTH SETTINGS")) { _, _ ->
+                connectAfterBluetooth = true
+                runCatching {
+                    startActivity(Intent(AndroidSettings.ACTION_BLUETOOTH_SETTINGS))
+                }
+            }
+            .setNegativeButton(I18n.t("NOT NOW")) { _, _ ->
+                connectAfterBluetooth = false
+            }
+            .show()
+    }
+
+    /**
+     * Android stops showing the nearby-devices question once it has been
+     * refused twice. The only way on is the app's Settings page, so say that on
+     * screen instead of leaving a button that does nothing.
+     */
+    private fun showBluetoothPermissionDialog() {
+        if (isFinishing || isDestroyed) return
+        AlertDialog.Builder(this)
+            .setTitle(I18n.t("Nearby devices is off"))
+            .setMessage(
+                I18n.t("SafeStep needs Nearby devices to find your glasses. Open Settings and allow it.")
+            )
+            .setPositiveButton(I18n.t("OPEN SETTINGS")) { _, _ ->
+                runCatching {
+                    startActivity(
+                        Intent(
+                            AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:$packageName")
+                        )
+                    )
+                }
+            }
+            .setNegativeButton(I18n.t("NOT NOW"), null)
+            .show()
     }
 
     /**
@@ -2429,7 +2498,14 @@ class MainActivity : Activity() {
                     onConnectTapped()
                 } else if (!allowed) {
                     connectAfterBluetooth = false
+                    homeStatus.text = I18n.t("Bluetooth permission is needed to find the glasses.")
                     speakLoud("Bluetooth permission is needed to find the glasses.")
+                    // False means Android will not ask again, so the question
+                    // dialog is the only thing that can still help.
+                    val canAsk = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                        shouldShowRequestPermissionRationale(Manifest.permission.BLUETOOTH_SCAN) ||
+                        shouldShowRequestPermissionRationale(Manifest.permission.BLUETOOTH_CONNECT)
+                    if (!canAsk) showBluetoothPermissionDialog()
                 }
             }
         }

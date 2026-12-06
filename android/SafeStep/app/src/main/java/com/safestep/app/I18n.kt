@@ -422,6 +422,17 @@ object I18n {
         "Bluetooth permission is needed to find the glasses." to
             p("चश्मा ढूँढने के लिए ब्लूटूथ की अनुमति चाहिए।",
               "চশমা খুঁজতে ব্লুটুথের অনুমতি দরকার।"),
+        "Bluetooth is off" to p("ब्लूटूथ बंद है", "ব্লুটুথ বন্ধ আছে"),
+        "Turn Bluetooth on so SafeStep can look for your glasses." to
+            p("चश्मा ढूँढने के लिए ब्लूटूथ चालू करें।", "চশমা খুঁজতে ব্লুটুথ চালু করুন।"),
+        "OPEN BLUETOOTH SETTINGS" to
+            p("ब्लूटूथ सेटिंग्स खोलें", "ব্লুটুথ সেটিংস খুলুন"),
+        "Nearby devices is off" to p("पास के डिवाइस बंद हैं", "কাছের ডিভাইস বন্ধ আছে"),
+        "SafeStep needs Nearby devices to find your glasses. Open Settings and allow it." to
+            p("चश्मा ढूँढने के लिए पास के डिवाइस की अनुमति चाहिए। सेटिंग्स खोलकर अनुमति दें।",
+              "চশমা খুঁজতে কাছের ডিভাইসের অনুমতি দরকার। সেটিংস খুলে অনুমতি দিন।"),
+        "OPEN SETTINGS" to p("सेटिंग्स खोलें", "সেটিংস খুলুন"),
+        "NOT NOW" to p("अभी नहीं", "এখন নয়"),
         "The glasses are already connected." to
             p("चश्मा पहले से जुड़ा है।", "চশমা আগেই যুক্ত আছে।"),
         "Nothing changed." to p("कुछ नहीं बदला।", "কিছুই বদলায়নি।"),

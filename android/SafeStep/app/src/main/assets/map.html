@@ -16,7 +16,9 @@
   #rotor {
     position: absolute; z-index: 1;
     left: -35%; top: -35%; width: 170%; height: 170%;
-    transform-origin: 50% 50%;
+    /* The point the walker stands on: the map turns around it, so the
+       pointer never moves on the screen. Matches ANCHOR_Y below. */
+    transform-origin: 50% 57%;
     transition: transform 0.22s linear;
     will-change: transform;
   }
@@ -274,9 +276,6 @@
   var gpsHeading = null;    // from movement, when the compass is quiet
   var lastFix = null;
   var saidHere = false;
-  // Just after a route is drawn the whole walk is shown; following starts
-  // a moment later, so the overview is not gone before it is seen.
-  var overviewHold = 0;
 
   // ---- direction up ----
   // While walking, the map turns under the pointer so that the way the phone
@@ -394,13 +393,29 @@
     return null;
   }
 
-  /**
-   * How much room to leave round a fit, so a turned map never cuts the ends
-   * off. The map is 170% of the screen, and its middle is what is seen.
-   */
-  function fitPad() {
+  // The walker is kept at this point of the turning map, which is a little
+  // below the middle of the screen: the road ahead fills the top, and the
+  // buttons sit in the empty space below. The pointer itself never moves.
+  var ANCHOR_X = 0.5;
+  var ANCHOR_Y = 0.57;
+
+  function anchorPoint() {
     var s = map.getSize();
-    return [Math.round(s.x * 0.22), Math.round(s.y * 0.22)];
+    return new L.Point(Math.round(s.x * ANCHOR_X), Math.round(s.y * ANCHOR_Y));
+  }
+
+  /**
+   * Puts a place under the fixed pointer instead of in the middle.
+   *
+   * The map moves and zooms underneath, so the pointer stays in exactly the
+   * same spot on the screen however the walk turns or the phone is held.
+   */
+  function centerOn(latlng, zoom) {
+    var s = map.getSize();
+    var p = map.project(L.latLng(latlng), zoom);
+    var a = anchorPoint();
+    var centre = p.subtract(a).add(new L.Point(s.x / 2, s.y / 2));
+    map.setView(map.unproject(centre, zoom), zoom, { animate: false });
   }
 
   /**
@@ -409,20 +424,19 @@
    */
   function followMe() {
     if (!lastFix) { return; }
-    if (Date.now() < overviewHold) { return; }
     var me = [lastFix.lat, lastFix.lng];
     var dest = target();
 
-    // Walking a route: the walker stays in the middle, and the line ahead
-    // leads off the screen. The whole walk was shown once when it was drawn.
+    // Walking a route: the map slides and zooms under the pointer, which
+    // stays put. The line ahead leads off the top of the screen.
     if (routeLine) {
       var z = map.getZoom();
       // The picture is 170% of the screen and the edges are hidden, so one
       // step closer keeps the same detail on screen as before.
       var want = bearingMode ? 18 : 17;
       if (!isFinite(z) || z < want) { z = want; }
-      if (z > 18) { z = 18; }
-      map.setView(me, z, { animate: false });
+      // Whatever the walker zoomed to is kept: a fix must not pull it back.
+      centerOn(me, z);
       return;
     }
 
@@ -436,8 +450,7 @@
 
     var z2 = map.getZoom();
     if (!isFinite(z2) || z2 < 17) { z2 = 17; }
-    if (z2 > 18) { z2 = 18; }
-    map.setView(me, z2, { animate: false });
+    centerOn(me, z2);
   }
 
   function chosen(name, lat, lng) {
@@ -499,7 +512,15 @@
       ? (metres / 1000) + ' km'
       : Math.round(metres) + ' m';
   }
-  map.on('zoomend moveend', updateScale);
+  map.on('moveend', updateScale);
+  map.on('zoomend', function () {
+    // Zoom happens around the pointer, not around the middle of the map:
+    // the walker stays at the same place on the screen.
+    if (following && lastFix) {
+      centerOn([lastFix.lat, lastFix.lng], map.getZoom());
+    }
+    updateScale();
+  });
 
   // The same name exists in many towns: always take the match nearest to the
   // person, never the first one the internet sends back.
@@ -603,13 +624,6 @@
       routeLine = L.geoJSON(geo, {
         style: { color: '#14B8A6', weight: 7, opacity: 0.95, lineCap: 'round' }
       }).addTo(map);
-      var b = routeLine.getBounds();
-      // The first look at a route shows the whole walk: you and where you
-      // are going, together.
-      if (b.isValid()) {
-        map.fitBounds(b, { padding: fitPad(), animate: false });
-        overviewHold = Date.now() + 2500;
-      }
       var first = coords[0];
       if (first) {
         startMarker = L.circleMarker([first[1], first[0]], {
@@ -618,9 +632,11 @@
       }
       following = true;
       followButton();
-      // Walking: turn the map so the way ahead is up, and keep the pointer
-      // upright from the first step.
+      // Walking: turn the map so the way ahead is up, keep the pointer
+      // upright and pinned, and put the walk straight under it — no view of
+      // the middle of the path to hunt for.
       setBearingMode(true);
+      followMe();
       say(t('routeReady'));
     } catch (e) { say(t('routeBad')); }
   };

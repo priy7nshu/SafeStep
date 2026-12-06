@@ -25,6 +25,7 @@ import android.provider.Settings as AndroidSettings
 import android.speech.RecognizerIntent
 import android.text.InputType
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -2039,6 +2040,19 @@ class MainActivity : Activity() {
         mapView.settings.allowUniversalAccessFromFileURLs = true
         mapView.setBackgroundColor(Color.parseColor("#FFEFF4E8"))
         mapView.addJavascriptInterface(MapBridge(), "Android")
+
+        // A finger on the map belongs to the map. The FootPilot page is a
+        // ScrollView, which otherwise takes every up-and-down drag for itself
+        // and leaves the map looking frozen.
+        mapView.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE ->
+                    view.parent?.requestDisallowInterceptTouchEvent(true)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                    view.parent?.requestDisallowInterceptTouchEvent(false)
+            }
+            false
+        }
         // Keep the map page inside the app, and never send it to a browser.
         mapView.webViewClient = object : android.webkit.WebViewClient() {
             override fun shouldOverrideUrlLoading(

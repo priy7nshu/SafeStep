@@ -16,6 +16,7 @@
   #rotor {
     position: absolute; z-index: 1;
     left: -35%; top: -35%; width: 170%; height: 170%;
+    touch-action: none;
     /* The point the walker stands on: the map turns around it, so the
        pointer never moves on the screen. Matches ANCHOR_Y below. */
     transform-origin: 50% 57%;
@@ -544,6 +545,56 @@
       ? (metres / 1000) + ' km'
       : Math.round(metres) + ' m';
   }
+  // ---- dragging the map by hand ----
+  // Leaflet's own drag maths assume an upright map, so while the map is
+  // turned the finger is handled here: its movement is turned back into map
+  // pixels first, so the map still follows the finger in every direction.
+  // A drag stops following; the round button starts it again.
+  var dragAt = null;
+  var dragMoved = false;
+
+  function bearingRadians() {
+    var d = effectiveHeading();
+    return (bearingMode && d !== null ? d : 0) * Math.PI / 180;
+  }
+
+  function dragStart(x, y) {
+    dragAt = { x: x, y: y };
+    dragMoved = false;
+  }
+
+  function dragMove(x, y) {
+    if (!dragAt) { return; }
+    var dx = x - dragAt.x;
+    var dy = y - dragAt.y;
+    if (!dragMoved && Math.abs(dx) + Math.abs(dy) < 3) { return; }
+    dragMoved = true;
+    dragAt = { x: x, y: y };
+    if (following) { following = false; followButton(); }
+    var a = bearingRadians();
+    var mx = dx * Math.cos(a) - dy * Math.sin(a);
+    var my = dx * Math.sin(a) + dy * Math.cos(a);
+    map.panBy([-mx, -my], { animate: false });
+  }
+
+  function dragEnd() { dragAt = null; dragMoved = false; }
+
+  (function () {
+    var el = map.getContainer();
+    el.addEventListener('pointerdown', function (e) {
+      if (!bearingMode || !e.isPrimary || e.button > 0) { return; }
+      dragStart(e.clientX, e.clientY);
+      try { el.setPointerCapture(e.pointerId); } catch (err) { /* older WebView */ }
+    });
+    el.addEventListener('pointermove', function (e) {
+      if (!bearingMode || !dragAt || !e.isPrimary) { return; }
+      dragMove(e.clientX, e.clientY);
+      if (dragMoved && e.cancelable) { e.preventDefault(); }
+    }, { passive: false });
+    el.addEventListener('pointerup', dragEnd);
+    el.addEventListener('pointercancel', dragEnd);
+  })();
+
   map.on('moveend', updateScale);
   map.on('zoomend', function () {
     // Zoom happens around the pointer, not around the middle of the map:

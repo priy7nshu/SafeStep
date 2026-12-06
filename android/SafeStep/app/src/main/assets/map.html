@@ -86,7 +86,31 @@
     color: #5A6B5E; font-size: 9px;
   }
 
-  .pin { font-size: 26px; line-height: 26px; }
+  /* The destination: a red flag on a pole, standing at the exact spot.
+     It is turned back upright when the walking map is turned. */
+  .flag-icon { background: none; border: 0; }
+  .flag {
+    position: relative; width: 30px; height: 40px;
+    transform: rotate(var(--bearing, 0deg));
+    /* Turn around the foot of the pole, which is the exact spot picked. */
+    transform-origin: 7px 100%;
+    transition: transform 0.2s linear;
+  }
+  .flag .pole {
+    position: absolute; left: 6px; bottom: 2px; width: 3px; height: 36px;
+    background: #7A1F1F; border-radius: 2px;
+    box-shadow: 0 1px 3px rgba(16, 45, 40, 0.35);
+  }
+  .flag .cloth {
+    position: absolute; left: 8px; top: 0; width: 21px; height: 15px;
+    background: #E23B2E;
+    clip-path: polygon(0 0, 100% 22%, 0 100%);
+    filter: drop-shadow(0 1px 2px rgba(16, 45, 40, 0.35));
+  }
+  .flag .base {
+    position: absolute; left: 1px; bottom: 0; width: 13px; height: 5px;
+    border-radius: 50%; background: rgba(16, 45, 40, 0.28);
+  }
 
   /* The pointer: a blue dot that marks you, and a nose that turns with the
      phone. When the map is turned so your direction is up, the nose and the
@@ -283,9 +307,17 @@
   // upright, exactly like a walking map on a phone.
   var bearingMode = false;
 
-  function pinIcon() {
-    return L.divIcon({ className: '', html: '<div class="pin">📍</div>',
-                       iconSize: [26, 26], iconAnchor: [13, 24] });
+  /** A red flag, planted at the destination. */
+  function flagIcon() {
+    return L.divIcon({
+      className: 'flag-icon',
+      html: '<div class="flag">' +
+            '<span class="cloth"></span>' +
+            '<span class="pole"></span>' +
+            '<span class="base"></span>' +
+            '</div>',
+      iconSize: [30, 40], iconAnchor: [7, 38]
+    });
   }
 
   function meIcon() {
@@ -461,7 +493,7 @@
     routeEnd = null;
     setBearingMode(false);
     if (!name) { name = t('dropped'); }
-    pickMarker = L.marker([lat, lng], { icon: pinIcon() }).addTo(map);
+    pickMarker = L.marker([lat, lng], { icon: flagIcon() }).addTo(map);
     pickMarker.bindPopup(name).openPopup();
     say(name);
     // Choosing a place means looking at that place, not being pulled back.

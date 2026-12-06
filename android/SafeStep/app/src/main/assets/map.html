@@ -7,8 +7,22 @@
 <link rel="stylesheet" href="leaflet/leaflet.css" />
 <style>
   html, body { margin: 0; padding: 0; height: 100%; background: #EEF4F0;
+               overflow: hidden;
                font-family: -apple-system, "Segoe UI", Roboto, sans-serif; }
+
+  /* The map is built bigger than the screen and this is the part that turns.
+     Turning a screen-sized square would show empty corners, so the picture
+     underneath is 70% larger and the turn never reaches its edge. */
+  #rotor {
+    position: absolute; z-index: 1;
+    left: -35%; top: -35%; width: 170%; height: 170%;
+    transform-origin: 50% 50%;
+    transition: transform 0.22s linear;
+    will-change: transform;
+  }
   #map { position: absolute; inset: 0; }
+  .leaflet-container { background: #EEF4F0; }
+
   .searchBox {
     position: absolute; z-index: 900; left: 12px; right: 12px; top: 12px;
     display: flex; gap: 8px;
@@ -23,37 +37,63 @@
     background: #14B8A6; color: #fff; box-shadow: 0 6px 14px rgba(16, 45, 40, 0.22);
   }
   .myLoc {
-    position: absolute; z-index: 900; right: 14px; bottom: 96px;
+    position: absolute; z-index: 900; right: 14px; bottom: 72px;
     width: 52px; height: 52px; border: 0; border-radius: 26px;
     background: #FFFFFF; color: #0B6B60; font-size: 22px;
     box-shadow: 0 6px 16px rgba(16, 45, 40, 0.22);
   }
-  /* Solid when the map is following the walk, hollow when it was dragged. */
+  /* Solid when the map is following the walk, hollow when it was moved. */
   .myLoc.on { background: #14B8A6; color: #FFFFFF; }
+
   .compass {
     position: absolute; z-index: 900; right: 14px; top: 74px;
     width: 46px; height: 46px; border: 0; border-radius: 23px;
     background: #FFFFFF; color: #0B6B60; font-size: 13px; font-weight: 700;
     box-shadow: 0 6px 16px rgba(16, 45, 40, 0.22);
   }
-  #needle { display: inline-block; transition: transform 0.18s linear; }
-  .hint {
-    position: absolute; z-index: 900; left: 50%; transform: translateX(-50%);
-    bottom: 52px; background: rgba(23, 35, 43, 0.88); color: #fff;
-    padding: 9px 16px; border-radius: 100px; font-size: 12px; white-space: nowrap;
-    max-width: 86%; overflow: hidden; text-overflow: ellipsis;
+  /* Lit while the map is turned so the way you face is up. */
+  .compass.on { background: #14B8A6; color: #FFFFFF; }
+  #needle { display: inline-block; transition: transform 0.2s linear; }
+
+  /* Our own zoom buttons, outside the turning map, so they stay upright. */
+  .zoomBox {
+    position: absolute; z-index: 900; right: 14px; bottom: 134px;
+    display: flex; flex-direction: column; gap: 8px;
   }
-  .leaflet-control-attribution { font-size: 9px; }
-  .leaflet-control-zoom a { border-radius: 10px !important; }
+  .zoomBox button {
+    width: 52px; height: 52px; border: 0; border-radius: 26px;
+    background: #FFFFFF; color: #0B6B60; font-size: 24px; font-weight: 700;
+    box-shadow: 0 6px 16px rgba(16, 45, 40, 0.22);
+  }
+
+  .hint {
+    position: absolute; z-index: 900; left: 12px; right: 78px; top: 76px;
+    background: rgba(23, 35, 43, 0.88); color: #fff;
+    padding: 9px 14px; border-radius: 100px; font-size: 12px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  .scale {
+    position: absolute; z-index: 900; left: 14px; bottom: 12px;
+    height: 14px; border: 2px solid #3E5348; border-top: 0;
+    color: #3E5348; font-size: 10px; font-weight: 700;
+    text-align: center; line-height: 14px;
+  }
+  .attrib {
+    position: absolute; z-index: 900; left: 14px; bottom: 30px;
+    color: #5A6B5E; font-size: 9px;
+  }
+
   .pin { font-size: 26px; line-height: 26px; }
 
   /* The pointer: a blue dot that marks you, and a nose that turns with the
-     phone so the direction on the map is the direction you are facing. */
+     phone. When the map is turned so your direction is up, the nose and the
+     turn cancel out and the pointer stands upright on the screen. */
   .me-icon { background: none; border: 0; }
   .me { position: relative; width: 44px; height: 44px; }
   .me .dir {
     position: absolute; inset: 0; transform-origin: 50% 50%;
-    transition: transform 0.18s linear;
+    transition: transform 0.2s linear;
   }
   .me .dir::before {
     content: ""; position: absolute; left: 50%; top: -4px; margin-left: -8px;
@@ -68,7 +108,8 @@
 </style>
 </head>
 <body>
-<div id="map"></div>
+<div id="rotor"><div id="map"></div></div>
+
 <div class="searchBox">
   <input id="q" type="text" placeholder="Search a place, or tap the map"
          autocomplete="off" autocorrect="off" />
@@ -76,7 +117,13 @@
 </div>
 <button class="compass" id="compass" title="North">N<span id="needle">▲</span></button>
 <button class="myLoc" id="myLoc" title="Centre on me">◎</button>
+<div class="zoomBox">
+  <button id="zoomIn" title="Zoom in">+</button>
+  <button id="zoomOut" title="Zoom out">−</button>
+</div>
 <div class="hint" id="hint">Tap anywhere to set your destination</div>
+<div class="scale" id="scale"></div>
+<div class="attrib">© OpenStreetMap contributors</div>
 
 <script src="leaflet/leaflet.js"></script>
 <script>
@@ -103,7 +150,9 @@
       destination: 'Your destination',
       centre: 'Centre on me',
       following: 'Following you',
-      north: 'North'
+      north: 'North',
+      northUp: 'North is up. Tap for direction up.',
+      directionUp: 'Your direction is up. Tap for north up.'
     },
     hi: {
       search: 'जगह खोजें, या नक्शे पर दबाएँ',
@@ -123,7 +172,9 @@
       destination: 'आपकी मंज़िल',
       centre: 'मुझ पर केंद्रित करें',
       following: 'आपके साथ चल रहा हूँ',
-      north: 'उत्तर'
+      north: 'उत्तर',
+      northUp: 'उत्तर ऊपर है। दिशा ऊपर करने के लिए दबाएँ।',
+      directionUp: 'आपकी दिशा ऊपर है। उत्तर ऊपर करने के लिए दबाएँ।'
     },
     bn: {
       search: 'জায়গা খুঁজুন, বা ম্যাপে চাপুন',
@@ -143,7 +194,9 @@
       destination: 'আপনার গন্তব্য',
       centre: 'আমাকে কেন্দ্রে আনুন',
       following: 'আপনার সঙ্গে চলছি',
-      north: 'উত্তর'
+      north: 'উত্তর',
+      northUp: 'উত্তর উপরে। দিক উপরে করতে চাপুন।',
+      directionUp: 'আপনার দিক উপরে। উত্তর উপরে করতে চাপুন।'
     }
   };
 
@@ -157,19 +210,13 @@
     LANG = (code === 'hi' || code === 'bn') ? code : 'en';
     var q = document.getElementById('q');
     if (q) { q.placeholder = t('search'); }
-    var c = document.getElementById('compass');
-    if (c) { c.title = t('north'); }
+    setBearingMode(bearingMode);
     followButton();
     say(t('hint'));
   };
 
-  var map = L.map('map', { zoomControl: false, attributionControl: true })
+  var map = L.map('map', { zoomControl: false, attributionControl: false })
              .setView([20.5937, 78.9629], 5);
-  L.control.zoom({ position: 'bottomright' }).addTo(map);
-  // A scale bar, the way every map on a phone has one: how long a finger's
-  // width on this screen really is.
-  L.control.scale({ position: 'bottomleft', metric: true, imperial: false })
-    .addTo(map);
 
   // Normal street map: roads, names and buildings are easy to see.
   var roads = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -189,9 +236,12 @@
 
   // The app builds this page inside a hidden tab, where the map measures
   // 0×0 and therefore draws nothing. Whenever it becomes visible or changes
-  // size, measure again and put the walker back in the middle.
+  // size — including when the phone is turned — measure again, turn the map
+  // to match the compass, and put the walker back in the middle.
   function relayout() {
     try { map.invalidateSize(); } catch (e) {}
+    try { paintHeading(); } catch (e) {}
+    try { updateScale(); } catch (e) {}
     try { followMe(); } catch (e) {}
   }
   window.invalidate = relayout;
@@ -213,6 +263,10 @@
   var meMarker = null;
   var accCircle = null;
 
+  // Every tap gets a number. A slow reverse-lookup that comes back after a
+  // newer tap, or after a walk has started, must not move the map again.
+  var pickToken = 0;
+
   // ---- following: the picture keeps the walker in view ----
   var following = true;
   var heading = null;       // compass: which way the phone is facing
@@ -223,6 +277,12 @@
   // Just after a route is drawn the whole walk is shown; following starts
   // a moment later, so the overview is not gone before it is seen.
   var overviewHold = 0;
+
+  // ---- direction up ----
+  // While walking, the map turns under the pointer so that the way the phone
+  // is facing is always at the top of the screen. The pointer then stays
+  // upright, exactly like a walking map on a phone.
+  var bearingMode = false;
 
   function pinIcon() {
     return L.divIcon({ className: '', html: '<div class="pin">📍</div>',
@@ -248,26 +308,78 @@
 
   function wrap360(d) { return ((d % 360) + 360) % 360; }
 
-  /**
-   * Which way to point the nose: the compass when it is fresh, the direction
-   * of travel when the compass is not, and true north when neither is known.
-   */
-  function paintHeading() {
+  /** The freshest direction available: compass first, then movement. */
+  function effectiveHeading() {
     var d = heading;
     if (d === null || (Date.now() - headingAt) > 10000) { d = gpsHeading; }
-    if (d === null) { d = 0; }
-    d = wrap360(d);
+    return d === null ? null : wrap360(d);
+  }
+
+  /**
+   * Turns the map and the pointer together.
+   *
+   * North-up: the map stays still and the nose turns to the compass.
+   * Direction-up: the map turns by the same amount the other way, so the
+   * nose — and the person looking at the top of the screen — are upright.
+   */
+  function paintHeading() {
+    var d = effectiveHeading();
+    var angle = d === null ? 0 : d;
 
     if (meMarker) {
       var el = meMarker.getElement();
       var arrow = el ? el.querySelector('.dir') : null;
-      if (arrow) { arrow.style.transform = 'rotate(' + d + 'deg)'; }
+      if (arrow) { arrow.style.transform = 'rotate(' + angle + 'deg)'; }
     }
+
+    var rotor = document.getElementById('rotor');
+    if (rotor) {
+      rotor.style.transform = 'rotate(' + (bearingMode ? -angle : 0) + 'deg)';
+    }
+
+    // Pins are drawn inside the turning map, so they get turned back to stay
+    // readable to somebody standing next to the walker.
+    document.documentElement.style.setProperty(
+      '--bearing', (bearingMode ? angle : 0) + 'deg'
+    );
+
     var needle = document.getElementById('needle');
-    if (needle) { needle.style.transform = 'rotate(' + (-d) + 'deg)'; }
+    if (needle) {
+      needle.style.transform = 'rotate(' + (bearingMode ? -angle : 0) + 'deg)';
+    }
   }
 
-  /** Solid while following, hollow once the map was dragged by hand. */
+  /**
+   * Direction-up while walking, north-up while choosing a place.
+   *
+   * Picking a destination is done by touching the map, and a turned map
+   * would answer a touch in the wrong place, so the map is only turned while
+   * it is following a walk. The round buttons and the search always work.
+   */
+  function setBearingMode(on) {
+    bearingMode = !!on;
+    try {
+      if (bearingMode) {
+        map.dragging.disable();
+        map.touchZoom.disable();
+        map.doubleClickZoom.disable();
+      } else {
+        map.dragging.enable();
+        map.touchZoom.enable();
+        map.doubleClickZoom.enable();
+      }
+    } catch (e) {}
+
+    var c = document.getElementById('compass');
+    if (c) {
+      if (bearingMode) { c.classList.add('on'); } else { c.classList.remove('on'); }
+      c.title = bearingMode ? t('northUp') : t('directionUp');
+      c.setAttribute('aria-label', c.title);
+    }
+    paintHeading();
+  }
+
+  /** Solid while following, hollow once the map was moved by hand. */
   function followButton() {
     var b = document.getElementById('myLoc');
     if (!b) { return; }
@@ -283,6 +395,15 @@
   }
 
   /**
+   * How much room to leave round a fit, so a turned map never cuts the ends
+   * off. The map is 170% of the screen, and its middle is what is seen.
+   */
+  function fitPad() {
+    var s = map.getSize();
+    return [Math.round(s.x * 0.22), Math.round(s.y * 0.22)];
+  }
+
+  /**
    * Centre the picture where the walker is, and zoom so the place they are
    * going to is on the same screen — a map you do not have to read to trust.
    */
@@ -292,12 +413,14 @@
     var me = [lastFix.lat, lastFix.lng];
     var dest = target();
 
-    // Walking a route: the walker stays in the middle at walking zoom, and
-    // the line ahead leads off the screen. The whole walk was already shown
-    // once, when the route was drawn.
+    // Walking a route: the walker stays in the middle, and the line ahead
+    // leads off the screen. The whole walk was shown once when it was drawn.
     if (routeLine) {
       var z = map.getZoom();
-      if (!isFinite(z) || z < 17) { z = 17; }
+      // The picture is 170% of the screen and the edges are hidden, so one
+      // step closer keeps the same detail on screen as before.
+      var want = bearingMode ? 18 : 17;
+      if (!isFinite(z) || z < want) { z = want; }
       if (z > 18) { z = 18; }
       map.setView(me, z, { animate: false });
       return;
@@ -323,6 +446,7 @@
     if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
     if (startMarker) { map.removeLayer(startMarker); startMarker = null; }
     routeEnd = null;
+    setBearingMode(false);
     if (!name) { name = t('dropped'); }
     pickMarker = L.marker([lat, lng], { icon: pinIcon() }).addTo(map);
     pickMarker.bindPopup(name).openPopup();
@@ -336,11 +460,15 @@
 
   // A tap on the map chooses the place, then asks OpenStreetMap its name.
   map.on('click', function (e) {
+    if (bearingMode) { return; }
     var lat = e.latlng.lat, lng = e.latlng.lng;
+    var token = ++pickToken;
     chosen(t('dropped'), lat, lng);
     var url = 'https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18'
             + '&accept-language=' + LANG + '&lat=' + lat + '&lon=' + lng;
     fetch(url).then(function (r) { return r.json(); }).then(function (j) {
+      // A newer tap, or a walk already started: this name is old news.
+      if (token !== pickToken || bearingMode || routeLine) { return; }
       var name = j && j.display_name ? j.display_name.split(',').slice(0, 3).join(',')
                                      : t('dropped');
       chosen(name, lat, lng);
@@ -352,6 +480,26 @@
   map.on('dragstart', function () {
     if (following) { following = false; followButton(); }
   });
+
+  // Verified map area, in metres, for the little bar at the bottom.
+  function updateScale() {
+    var bar = document.getElementById('scale');
+    if (!bar) { return; }
+    var mPerPx = 40075016.686 *
+      Math.cos(map.getCenter().lat * Math.PI / 180) /
+      Math.pow(2, map.getZoom() + 8);
+    var metresIn80 = 80 * mPerPx;
+    var pow = Math.pow(10, Math.floor(Math.log(metresIn80) / Math.LN10));
+    var n = metresIn80 / pow;
+    var nice = n >= 5 ? 5 : (n >= 2 ? 2 : 1);
+    var metres = nice * pow;
+    var px = Math.max(24, Math.round(metres / mPerPx));
+    bar.style.width = px + 'px';
+    bar.textContent = metres >= 1000
+      ? (metres / 1000) + ' km'
+      : Math.round(metres) + ' m';
+  }
+  map.on('zoomend moveend', updateScale);
 
   // The same name exists in many towns: always take the match nearest to the
   // person, never the first one the internet sends back.
@@ -424,15 +572,25 @@
     }
   });
 
+  // The compass: swap between direction-up and north-up, and recentre.
   document.getElementById('compass').addEventListener('click', function () {
+    setBearingMode(!bearingMode);
     following = true;
     followButton();
     followMe();
   });
 
+  document.getElementById('zoomIn').addEventListener('click', function () {
+    map.zoomIn();
+  });
+  document.getElementById('zoomOut').addEventListener('click', function () {
+    map.zoomOut();
+  });
+
   // Called from the app once a walking route is ready.
   window.drawRoute = function (geoJsonText) {
     try {
+      pickToken++;
       var geo = typeof geoJsonText === 'string' ? JSON.parse(geoJsonText) : geoJsonText;
       if (routeLine) { map.removeLayer(routeLine); }
       if (startMarker) { map.removeLayer(startMarker); }
@@ -448,10 +606,8 @@
       var b = routeLine.getBounds();
       // The first look at a route shows the whole walk: you and where you
       // are going, together.
-      // Instant, not slid into place: an interrupted animation would leave
-      // half the walk off the screen and the map looking broken.
       if (b.isValid()) {
-        map.fitBounds(b, { padding: [50, 50], animate: false });
+        map.fitBounds(b, { padding: fitPad(), animate: false });
         overviewHold = Date.now() + 2500;
       }
       var first = coords[0];
@@ -462,15 +618,20 @@
       }
       following = true;
       followButton();
+      // Walking: turn the map so the way ahead is up, and keep the pointer
+      // upright from the first step.
+      setBearingMode(true);
       say(t('routeReady'));
     } catch (e) { say(t('routeBad')); }
   };
 
   window.clearRoute = function () {
+    pickToken++;
     if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
     if (startMarker) { map.removeLayer(startMarker); startMarker = null; }
     if (pickMarker) { map.removeLayer(pickMarker); pickMarker = null; }
     routeEnd = null;
+    setBearingMode(false);
     say(t('hint'));
   };
 
@@ -523,13 +684,19 @@
   };
 
   window.setDestination = function (lat, lng, name) {
+    pickToken++;
     chosen(name || t('destination'), lat, lng);
     following = true;
     followButton();
     followMe();
   };
 
+  // The map may already be walking when the page is first built.
+  window.setBearing = function (on) { setBearingMode(on); };
+
+  setBearingMode(false);
   followButton();
+  updateScale();
   paintHeading();
 
   // Tell the app the map is alive, so it can send the current position.

@@ -6,6 +6,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.RenderEffect
 import android.graphics.Shader
@@ -2165,7 +2166,25 @@ class MainActivity : Activity() {
             return
         }
         showPage(2)
+        // Walking is a full-screen job: the map takes the whole phone by
+        // itself, the way a navigation app does, with no extra tap.
+        enterMapFullScreen()
         service.startNavigation()
+    }
+
+    /**
+     * The phone was turned in the hand.
+     *
+     * Nothing is rebuilt, so the map has to be told to measure again, turn
+     * itself to the new direction and put the walker back in the middle.
+     * Two nudges: the first after the layout has settled, the second for
+     * phones that resize their window in two steps.
+     */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (!mapLoaded) return
+        main.postDelayed({ mapView.evaluateJavascript("invalidate()", null) }, 200L)
+        main.postDelayed({ mapView.evaluateJavascript("invalidate()", null) }, 700L)
     }
 
     // ---------------------------------------------------------

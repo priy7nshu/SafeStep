@@ -708,5 +708,8 @@ class FootPilot(
         cb.navStatus("You have arrived")
         cb.navBuzz("Z", 3000)
         cb.navSay("You have reached your destination.")
+        // The walk is over: put the map back the way it was found, so it does
+        // not keep turning with the phone while the wearer stands still.
+        cb.navClear()
     }
 }

@@ -64,6 +64,9 @@ class Prefs(context: Context) {
         // Speaking commands ("where am I", "start walking")
         const val VOICE_COMMANDS = "voice_commands"
 
+        // The sighted-companion switch: no speech at all, and no listening
+        const val VOICE_ALL_OFF = "voice_all_off"
+
         // English, Hindi or Bangla: the screen, the voice and the ears
         const val LANGUAGE = "language"
 
@@ -92,5 +95,8 @@ class Prefs(context: Context) {
         const val CLOUD_ON = "cloud_on"
         const val GEMINI_KEY = "gemini_key"
         const val GEMINI_MODEL = "gemini_model"
+
+        // Let Gemini understand commands said in the wearer's own words
+        const val GEMINI_CONTROL = "gemini_control"
     }
 }

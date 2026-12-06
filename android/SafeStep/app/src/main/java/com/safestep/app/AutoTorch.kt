@@ -1,102 +1,134 @@
 package com.safestep.app
 
-import android.content.Context
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
 import android.os.Handler
 import android.os.Looper
 
 /**
- * Watches how much light there is, and says when it is dark enough that the
- * phone light would help.
+ * Decides when the phone light helps, from what the camera can actually see.
  *
- * Only a change is reported, never a stream of readings: dark enough for four
- * seconds means "dark", and bright for twelve seconds means "bright" again.
- * The gap between those two is deliberate — a passing shadow, a headlight or
- * a shop doorway must not make the torch blink on and off while somebody is
- * walking.
+ * A light sensor measures the phone's own corner of the world — a pocket, a
+ * bag, a hand over the lens. The camera measures the pavement ahead, which is
+ * the thing the wearer is about to walk into, so that is what this watches.
+ *
+ * The reading is average brightness of one frame, 0 (black) to 255 (white).
+ * A dark street sits around 20-40; a torch-lit road around 80-120; daylight
+ * passes 150. The torch comes on only when the picture is genuinely too dark
+ * to walk by, and goes off when the picture is clearly bright again.
+ *
+ * Every change needs to last: several seconds of darkness before the light
+ * comes on, and several seconds of brightness before it goes off, so a
+ * headlight, a shop window or a passing shadow cannot make it blink. When the
+ * torch is switched off for brightness, it stays off for a while, because the
+ * torch itself was lighting the wall that made the picture look bright.
  */
-class AutoTorch(context: Context, private val onDarkChange: (Boolean) -> Unit) {
+class AutoTorch(private val onDarkChange: (Boolean) -> Unit) {
 
-    private val app = context.applicationContext
-    private val manager =
-        app.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
     private val main = Handler(Looper.getMainLooper())
 
     private var running = false
     private var dark = false
-    private var dimSince = 0L
+
+    /** True while the torch is lit, so the "bright enough" limit can be higher. */
+    private var torchOn = false
+
+    /** Smoothed brightness, so one bright frame does not decide anything. */
+    private var smooth = -1f
+
+    private var darkSince = 0L
     private var brightSince = 0L
 
-    private val listener = object : SensorEventListener {
-        override fun onSensorChanged(event: SensorEvent) {
-            val lux = event.values.getOrNull(0) ?: return
-            val now = System.currentTimeMillis()
+    /** After the light is switched off for brightness, wait before relighting. */
+    private var holdUntil = 0L
 
-            when {
-                lux <= DARK_LUX -> {
-                    brightSince = 0L
-                    if (dimSince == 0L) dimSince = now
-                    if (!dark && now - dimSince >= DARK_MS) publish(true)
-                }
-
-                lux >= BRIGHT_LUX -> {
-                    dimSince = 0L
-                    if (brightSince == 0L) brightSince = now
-                    if (dark && now - brightSince >= BRIGHT_MS) publish(false)
-                }
-
-                // In between is not a decision: the torch keeps doing what it
-                // was doing until the light clearly changes.
-            }
-        }
-
-        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
-    }
-
-    /** True while the sensor says it is dark. */
+    /** True while the picture is too dark to walk by. */
     fun isDark(): Boolean = dark
 
-    /** Starts watching. Does nothing on a phone with no light sensor. */
     fun start() {
-        if (running) return
-        val sensor = manager?.getDefaultSensor(Sensor.TYPE_LIGHT) ?: return
         running = true
-        dimSince = 0L
+        smooth = -1f
+        darkSince = 0L
         brightSince = 0L
-        manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL)
+        holdUntil = 0L
     }
 
     fun stop() {
-        if (!running) return
         running = false
-        manager?.unregisterListener(listener)
-        dimSince = 0L
+        dark = false
+        torchOn = false
+        smooth = -1f
+        darkSince = 0L
         brightSince = 0L
+        holdUntil = 0L
+    }
+
+    /**
+     * The torch was switched (by hand or by this watcher), so the next frame
+     * will be brighter or darker than the one before it.
+     */
+    fun noteTorch(on: Boolean) {
+        if (torchOn == on) return
+        torchOn = on
+        darkSince = 0L
+        brightSince = 0L
+    }
+
+    /** One camera frame's average brightness, 0..255. */
+    fun onLuma(luma: Float) {
+        if (!running || luma <= 0f) return
+        smooth = if (smooth < 0f) luma else smooth * 0.72f + luma * 0.28f
+
+        val now = System.currentTimeMillis()
+
+        if (!dark) {
+            if (smooth <= DARK_FOR_ON) {
+                brightSince = 0L
+                if (darkSince == 0L) darkSince = now
+                if (now >= holdUntil && now - darkSince >= DARK_MS) publish(true)
+            } else {
+                darkSince = 0L
+            }
+            return
+        }
+
+        // Lit: a torch-lit wall is much brighter than the street, so the bar
+        // for "there is really enough light" is higher while the torch is on.
+        val brightLimit = if (torchOn) BRIGHT_WITH_TORCH else BRIGHT_WITHOUT
+        if (smooth >= brightLimit) {
+            darkSince = 0L
+            if (brightSince == 0L) brightSince = now
+            if (now - brightSince >= BRIGHT_MS) {
+                holdUntil = now + HOLD_MS
+                publish(false)
+            }
+        } else {
+            brightSince = 0L
+        }
     }
 
     private fun publish(isDark: Boolean) {
         dark = isDark
+        brightSince = 0L
+        darkSince = 0L
         main.post { if (running) onDarkChange(isDark) }
     }
 
     companion object {
-        /**
-         * A dark street, a tunnel, or a room at night: about 20 lux. A road
-         * lit only by a distant street lamp measures around this, and it is
-         * exactly where a little light helps.
-         */
-        private const val DARK_LUX = 20f
+        /** This dark, held for a moment, and the light comes on. */
+        private const val DARK_FOR_ON = 34f
 
-        /** Daylight again, with room to spare, so it does not flicker. */
-        private const val BRIGHT_LUX = 60f
+        /** Bright enough with the torch off: the light is not needed. */
+        private const val BRIGHT_WITHOUT = 80f
+
+        /** Bright enough even with the torch lighting the picture. */
+        private const val BRIGHT_WITH_TORCH = 135f
 
         /** Dark for this long before the light comes on. */
-        private const val DARK_MS = 4_000L
+        private const val DARK_MS = 2_500L
 
-        /** Bright for this long before the light goes off. */
-        private const val BRIGHT_MS = 12_000L
+        /** Bright for this long before the light goes off again. */
+        private const val BRIGHT_MS = 4_000L
+
+        /** A torch that just went off leaves the street darker than it looks. */
+        private const val HOLD_MS = 20_000L
     }
 }

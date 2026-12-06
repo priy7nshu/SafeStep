@@ -45,6 +45,10 @@ class GlassesService : Service(), SafeStepBle.Listener {
         @Volatile
         private var inst: GlassesService? = null
 
+        /** True while the phone is in a call: nothing is said over it. */
+        @Volatile
+        var phoneInCall = false
+
         fun get(): GlassesService? = inst
 
         // ---- four shakes ----
@@ -282,7 +286,14 @@ class GlassesService : Service(), SafeStepBle.Listener {
         setStatus("Glasses disconnected")
     }
 
+    /** Every spoken word, including warnings, can be turned off at once. */
+    private fun voiceAllowed(): Boolean =
+        prefs.getBool(Prefs.VOICE_MASTER, true) &&
+            !prefs.getBool(Prefs.VOICE_ALL_OFF, false) &&
+            !phoneInCall
+
     fun speak(text: String) {
+        if (!voiceAllowed()) return
         if (!sessionActive || !ble.isReady()) return
         voice.say(text, false)
     }
@@ -293,7 +304,7 @@ class GlassesService : Service(), SafeStepBle.Listener {
      * tapped the button and is waiting for an answer.
      */
     fun speakNow(text: String) {
-        if (!prefs.getBool(Prefs.VOICE_MASTER, true)) return
+        if (!voiceAllowed()) return
         voice.say(text, false)
     }
 
@@ -382,6 +393,7 @@ class GlassesService : Service(), SafeStepBle.Listener {
     }
 
     fun safetySay(text: String, urgent: Boolean) {
+        if (!voiceAllowed()) return
         if (!prefs.getBool(Prefs.SAFESTEP_ON, true)) return
         if (!sessionActive || !ble.isReady()) return
         if (!prefs.getBool(Prefs.VOICE_SAFETY, true)) return
@@ -393,7 +405,7 @@ class GlassesService : Service(), SafeStepBle.Listener {
     /** Test button: buzz one pattern on the glasses. */
     fun testPattern(code: String, ttlMs: Int) {
         if (!ble.isReady()) {
-            voice.say("Glasses are not connected.")
+            if (voiceAllowed()) voice.say("Glasses are not connected.")
             return
         }
         ble.send(code, ttlMs)
@@ -411,11 +423,13 @@ class GlassesService : Service(), SafeStepBle.Listener {
         }
 
         override fun navSay(text: String) {
+            if (!voiceAllowed()) return
             if (!sessionActive || !ble.isReady()) return
             if (prefs.getBool(Prefs.VOICE_NAV, true)) voice.say(text, false)
         }
 
         override fun navSayNow(text: String) {
+            if (!voiceAllowed()) return
             if (prefs.getBool(Prefs.VOICE_NAV, true)) voice.say(text, false)
         }
 
@@ -446,7 +460,7 @@ class GlassesService : Service(), SafeStepBle.Listener {
     override fun onGlassesReady() {
         sessionActive = true
         setStatus("Glasses connected. SafeStep is ready.")
-        voice.say("Glasses connected. SafeStep is ready.")
+        if (voiceAllowed()) voice.say("Glasses connected. SafeStep is ready.")
         main.post { connectedListener?.invoke(true) }
     }
 
@@ -457,7 +471,9 @@ class GlassesService : Service(), SafeStepBle.Listener {
         if (wantConnection) {
             // Not the user's choice, so say it out loud — but never vibrate:
             // the phone stays calm whenever the glasses are not connected.
-            if (sessionActive) voice.say("Glasses disconnected. Stop and reconnect.", true)
+            if (sessionActive && voiceAllowed()) {
+                voice.say("Glasses disconnected. Stop and reconnect.", true)
+            }
             startReconnectLoop()
         } else {
             // The user chose this: stay quiet.
@@ -526,7 +542,7 @@ class GlassesService : Service(), SafeStepBle.Listener {
         // Buzz on the glasses with the low-battery pattern. Only buzz while
         // the link is up: the phone itself never vibrates.
         if (ble.isReady()) ble.send("K", 3500)
-        if (sessionActive && prefs.getBool(Prefs.VOICE_BATTERY, true)) {
+        if (sessionActive && voiceAllowed() && prefs.getBool(Prefs.VOICE_BATTERY, true)) {
             voice.say("Phone battery low, $percent percent. Please charge soon.", true)
         }
     }

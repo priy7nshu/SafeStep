@@ -433,6 +433,45 @@ object I18n {
               "চশমা খুঁজতে কাছের ডিভাইসের অনুমতি দরকার। সেটিংস খুলে অনুমতি দিন।"),
         "OPEN SETTINGS" to p("सेटिंग्स खोलें", "সেটিংস খুলুন"),
         "NOT NOW" to p("अभी नहीं", "এখন নয়"),
+
+        // ---- The companion switch: no speech, no listening ----
+        "VOICE OFF" to p("आवाज़ बंद", "কণ্ঠ বন্ধ"),
+        "VOICE ON" to p("आवाज़ चालू", "কণ্ঠ চালু"),
+        "Turn off all voice and reading aloud" to
+            p("सारी आवाज़ और बोलकर पढ़ना बंद करें", "সব কণ্ঠ ও পড়ে শোনানো বন্ধ করুন"),
+        "Turn voice and reading aloud back on" to
+            p("आवाज़ और बोलकर पढ़ना फिर चालू करें", "কণ্ঠ ও পড়ে শোনানো আবার চালু করুন"),
+        "Turn off all voice and reading aloud? SafeStep will stay silent until you turn it back on." to
+            p("सारी आवाज़ और बोलकर पढ़ना बंद करें? चालू करने तक SafeStep चुप रहेगा।",
+              "সব কণ্ঠ ও পড়ে শোনানো বন্ধ করব? চালু না করা পর্যন্ত SafeStep চুপ থাকবে।"),
+        "Turn voice and reading aloud back on?" to
+            p("आवाज़ और बोलकर पढ़ना फिर चालू करें?", "কণ্ঠ ও পড়ে শোনানো আবার চালু করব?"),
+        "Voice and reading aloud are back on." to
+            p("आवाज़ और बोलकर पढ़ना फिर चालू है।", "কণ্ঠ ও পড়ে শোনানো আবার চালু।"),
+        "Voice is off." to p("आवाज़ बंद है।", "কণ্ঠ বন্ধ আছে।"),
+        "Voice is off. Tap to turn it back on." to
+            p("आवाज़ बंद है। चालू करने के लिए दबाएँ।", "কণ্ঠ বন্ধ। চালু করতে চাপুন।"),
+        "🔇\nVoice off" to p("🔇\nआवाज़ बंद", "🔇\nকণ্ঠ বন্ধ"),
+        "🔇  VOICE IS OFF" to p("🔇  आवाज़ बंद है", "🔇  কণ্ঠ বন্ধ আছে"),
+
+        // ---- Gemini: the sentences the built-in list does not know ----
+        "Let Gemini understand my commands" to
+            p("Gemini मेरे कहे को समझे", "Gemini আমার কথা বুঝুক"),
+        "Gemini control on. Say a command in your own words." to
+            p("Gemini नियंत्रण चालू। अपने शब्दों में आदेश कहें।",
+              "Gemini নিয়ন্ত্রণ চালু। নিজের ভাষায় কমান্ড বলুন।"),
+        "Gemini control off. Only the built-in phrases work." to
+            p("Gemini नियंत्रण बंद। अब केवल तय वाक्य चलेंगे।",
+              "Gemini নিয়ন্ত্রণ বন্ধ। এখন শুধু নির্দিষ্ট বাক্য চলবে।"),
+        "Gemini control is on, but there is no Google key yet. Ask a helper to add it in the camera page." to
+            p("Gemini नियंत्रण चालू है, पर Google कुंजी अभी नहीं है। कैमरा पेज में सहायक से जोड़ने को कहें।",
+              "Gemini নিয়ন্ত্রণ চালু, কিন্তু Google কী এখনও নেই। ক্যামেরা পাতায় সহায়ককে যোগ করতে বলুন।"),
+        "One moment." to p("एक क्षण।", "এক মুহূর্ত।"),
+        "In a call. Voice paused." to
+            p("कॉल चल रही है। आवाज़ रुकी है।", "কল চলছে। কণ্ঠ থেমে আছে।"),
+        "I did not understand that. Say, help, to hear the commands." to
+            p("मैं समझा नहीं। आदेश सुनने के लिए, help, कहें।",
+              "আমি বুঝিনি। কমান্ড শুনতে, help, বলুন।"),
         "The glasses are already connected." to
             p("चश्मा पहले से जुड़ा है।", "চশমা আগেই যুক্ত আছে।"),
         "Nothing changed." to p("कुछ नहीं बदला।", "কিছুই বদলায়নি।"),

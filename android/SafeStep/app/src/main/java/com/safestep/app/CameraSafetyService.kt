@@ -133,6 +133,7 @@ class CameraSafetyService : LifecycleService() {
         val current = camera ?: return false
         return try {
             current.cameraControl.enableTorch(on)
+            autoTorch?.noteTorch(on)
             true
         } catch (e: Exception) {
             Log.w(TAG, "The flashlight could not be switched", e)
@@ -152,6 +153,47 @@ class CameraSafetyService : LifecycleService() {
     private var autoTries = 0
     private var autoTorch: AutoTorch? = null
 
+    /** Last time the camera's brightness was read, so it is not read per frame. */
+    private var lumaAt = 0L
+
+    /**
+     * Average brightness of the frame, 0..255, sampled on a coarse grid.
+     *
+     * Reading a few hundred pixels is cheap enough to do while the road is
+     * being watched, and it measures the light on the pavement rather than
+     * the light on the phone.
+     */
+    private fun sampleLuma(bitmap: Bitmap) {
+        val watcher = autoTorch ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lumaAt < 350L) return
+        lumaAt = now
+
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= 0 || h <= 0) return
+
+        val stepX = maxOf(1, w / 24)
+        val stepY = maxOf(1, h / 18)
+        var sum = 0L
+        var count = 0
+        var y = stepY / 2
+        while (y < h) {
+            var x = stepX / 2
+            while (x < w) {
+                val c = bitmap.getPixel(x, y)
+                val r = (c shr 16) and 0xFF
+                val g = (c shr 8) and 0xFF
+                val b = c and 0xFF
+                sum += (r * 299 + g * 587 + b * 114) / 1000
+                count++
+                x += stepX
+            }
+            y += stepY
+        }
+        if (count > 0) watcher.onLuma(sum.toFloat() / count)
+    }
+
     /** Called when the auto-flashlight switch on the camera page changes. */
     fun refreshAutoTorch() {
         autoTries = 0
@@ -170,18 +212,19 @@ class CameraSafetyService : LifecycleService() {
 
     private fun startAutoTorch() {
         if (!prefs.getBool(Prefs.TORCH_AUTO, false)) return
-        val watcher = autoTorch ?: AutoTorch(this) { dark -> onDark(dark) }
+        val watcher = autoTorch ?: AutoTorch { dark -> onDark(dark) }
             .also { autoTorch = it }
+        watcher.noteTorch(prefs.getBool(Prefs.TORCH, false) || autoLit)
         watcher.start()
     }
 
     /**
-     * The light sensor changed its mind.
+     * What the camera can see has changed.
      *
-     * Only a real change is acted on: dark for a few seconds lights the road,
-     * and daylight for longer puts the light out again. A flashlight switched
-     * on by hand stays on, and one switched off by hand stays off until the
-     * light comes back.
+     * Only a real change is acted on: a road too dark to walk by for a few
+     * seconds lights the way, and a clearly bright picture for longer puts the
+     * light out again. A flashlight switched on by hand stays on, and one
+     * switched off by hand stays off until the picture is dark again.
      */
     private fun onDark(dark: Boolean) {
         if (!prefs.getBool(Prefs.TORCH_AUTO, false)) return
@@ -264,6 +307,7 @@ class CameraSafetyService : LifecycleService() {
         }
 
         override fun say(text: String, urgent: Boolean) {
+            if (inCall) return
             val glasses = GlassesService.get() ?: return
             if (!glasses.isConnected()) return
             glasses.safetySay(text, urgent)
@@ -301,12 +345,14 @@ class CameraSafetyService : LifecycleService() {
             brain.watcher = { labels -> seenListener?.invoke(labels) }
             brain.marker = { marks -> marksListener?.invoke(marks) }
             brain.dictateListener = { text ->
-                val screen = dictateListener
-                if (screen != null) {
-                    screen(text)
-                } else if (!prefs.getBool(Prefs.LISTEN_PAUSED, false)) {
-                    // Said "stop": the description stays silent too.
-                    GlassesService.get()?.speakNow(text)
+                if (!inCall) {
+                    val screen = dictateListener
+                    if (screen != null) {
+                        screen(text)
+                    } else if (!prefs.getBool(Prefs.LISTEN_PAUSED, false)) {
+                        // Said "stop": the description stays silent too.
+                        GlassesService.get()?.speakNow(text)
+                    }
                 }
             }
             brain.start()
@@ -324,6 +370,48 @@ class CameraSafetyService : LifecycleService() {
             main.postDelayed({ setTorch(true) }, 2000L)
         }
         startAutoTorch()
+
+        // A phone call is not a walk: the lens, the light and the voice all
+        // wait until it is over.
+        callWatcher = CallWatcher(this) { inCall -> onCallState(inCall) }.also { it.start() }
+    }
+
+    /** True while the phone is in a call: the road can wait. */
+    @Volatile
+    private var inCall = false
+    private var callWatcher: CallWatcher? = null
+
+    /**
+     * Pauses on a call and picks everything up again afterwards.
+     *
+     * Releasing the camera during the call also saves the battery and leaves
+     * the lens free for a video call.
+     */
+    private fun onCallState(nowInCall: Boolean) {
+        if (inCall == nowInCall) return
+        inCall = nowInCall
+        GlassesService.phoneInCall = nowInCall
+
+        if (nowInCall) {
+            runCatching { provider?.unbindAll() }
+            camera = null
+            started.set(false)
+            autoTorch?.stop()
+            if (autoLit) {
+                autoLit = false
+                switchTorch(false)
+            }
+            updateNotification("Paused during the call")
+            statusListener?.invoke("in a call — watching paused")
+            return
+        }
+
+        statusListener?.invoke("call ended — watching again")
+        updateNotification("Watching the road ahead")
+        if (camera == null) {
+            if (provider == null) runCatching { startCamera() } else bindSoon()
+        }
+        startAutoTorch()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -333,6 +421,8 @@ class CameraSafetyService : LifecycleService() {
 
     override fun onDestroy() {
         inst = null
+        callWatcher?.stop()
+        callWatcher = null
         autoTorch?.stop()
         autoTorch = null
         runCatching { provider?.unbindAll() }
@@ -445,6 +535,8 @@ class CameraSafetyService : LifecycleService() {
                                 // into a projection.
                                 passLens(proxy.width, proxy.height)
                                 brain.onFrame(bitmap)
+                                // What the camera can see decides the torch.
+                                sampleLuma(bitmap)
                             }
                         } finally {
                             bitmap?.recycle()

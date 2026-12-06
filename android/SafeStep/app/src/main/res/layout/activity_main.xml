@@ -56,6 +56,24 @@
                     android:textSize="13sp"
                     android:textStyle="bold" />
             </LinearLayout>
+
+            <!-- One tap for a sighted companion: no speech, no listening. -->
+            <Button
+                android:id="@+id/voiceOffButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_btn_ghost"
+                android:contentDescription="Turn off all voice and reading aloud"
+                android:minHeight="48dp"
+                android:minWidth="0dp"
+                android:paddingStart="12dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="8dp"
+                android:text="VOICE OFF"
+                android:textColor="#FF20583A"
+                android:textSize="12sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
         <!-- One line status -->
@@ -775,6 +793,19 @@
                             android:layout_height="wrap_content"
                             android:minHeight="64dp"
                             android:text="Flashlight by itself in the dark"
+                            android:textColor="#FF182A1E"
+                            android:textSize="16sp"
+                            android:thumbTint="#FF2F7D4F"
+                            android:trackTint="#662F7D4F" />
+
+                        <!-- Off by default. When on, a sentence the built-in
+                             phrases did not expect is understood by Gemini. -->
+                        <Switch
+                            android:id="@+id/swGeminiControl"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="64dp"
+                            android:text="Let Gemini understand my commands"
                             android:textColor="#FF182A1E"
                             android:textSize="16sp"
                             android:thumbTint="#FF2F7D4F"

@@ -63,6 +63,7 @@ class MainActivity : Activity() {
     private lateinit var statusText: TextView
     private lateinit var homeStatus: TextView
     private lateinit var homeConnectButton: Button
+    private lateinit var voiceOffButton: Button
 
     private lateinit var cameraPreview: PreviewView
     private lateinit var cameraOverlay: DetectionOverlay
@@ -119,6 +120,10 @@ class MainActivity : Activity() {
 
     /** True while this screen is really in front of the wearer. */
     private var resumed = false
+
+    /** True while the phone is in a call: no listening, no reading aloud. */
+    private var inCall = false
+    private var callWatcher: CallWatcher? = null
     private var mapLoaded = false
     private var mapAskedForFix = false
     private var mapFixListener: LocationListener? = null
@@ -166,6 +171,7 @@ class MainActivity : Activity() {
         statusText = findViewById(R.id.statusText)
         homeStatus = findViewById(R.id.homeStatus)
         homeConnectButton = findViewById(R.id.homeConnectButton)
+        voiceOffButton = findViewById(R.id.voiceOffButton)
 
         cameraPreview = findViewById(R.id.cameraPreview)
         cameraOverlay = findViewById(R.id.cameraOverlay)
@@ -261,6 +267,7 @@ class MainActivity : Activity() {
         if (saved.isNotBlank()) destinationText.text = saved
 
         applyLanguage()
+        updateVoiceOffUi()
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -279,6 +286,16 @@ class MainActivity : Activity() {
         cameraTries = 0
         attachService()
 
+        // A call pauses the ears and the voice; the road can wait. The
+        // watcher below decides from scratch, so a flag left over from a
+        // call that has already ended cannot keep the voice switched off.
+        inCall = false
+        GlassesService.phoneInCall = false
+        if (callWatcher == null) {
+            callWatcher = CallWatcher(this) { now -> onCallState(now) }
+        }
+        callWatcher?.start()
+
         // Back from the Bluetooth window, or from Settings where the radio was
         // switched on by hand: carry on with the connect that was waiting.
         if (connectAfterBluetooth && bluetoothOn()) {
@@ -291,10 +308,12 @@ class MainActivity : Activity() {
         // Opening the app does not open the microphone. It waits until the
         // wearer asks for it, so a pocket conversation or a bus ride is never
         // heard by mistake.
-        if (listening && micOpened) voiceCommands?.start() else voiceCommands?.stop()
+        if (listening && micOpened && !voiceAllOff()) voiceCommands?.start()
+        else voiceCommands?.stop()
         updateListenButton()
         updateDock()
         voiceStatus.text = when {
+            voiceAllOff() -> I18n.t("Voice is off.")
             !listening -> "Say-commands are off. Turn them on below."
             prefs.getBool(Prefs.LISTEN_PAUSED, false) ->
                 "Paused. Tap 🎤 Start to wake me."
@@ -336,6 +355,7 @@ class MainActivity : Activity() {
         dismissConfirmDialog()
         stopMapFix()
         stopMapLive()
+        callWatcher?.stop()
         if (mapLoaded) mapView.onPause()
         // The ears close with the screen: no microphone in a pocket.
         voiceCommands?.stop()
@@ -442,6 +462,7 @@ class MainActivity : Activity() {
         updateCameraStatus(prefs.getBool(Prefs.CAMERA_ON, true))
         updateListenButton()
         updateDock()
+        updateVoiceOffUi()
         updateShortcutStatus()
         findViewById<TextView>(R.id.masterStateText).text = I18n.t(
             if (prefs.getBool(Prefs.SAFESTEP_ON, true)) "On — watching and buzzing"
@@ -783,6 +804,7 @@ class MainActivity : Activity() {
         setSwitch(R.id.swVoiceCommands, prefs.getBool(Prefs.VOICE_COMMANDS, true))
         setSwitch(R.id.swTorch, prefs.getBool(Prefs.TORCH, false))
         setSwitch(R.id.swTorchAuto, prefs.getBool(Prefs.TORCH_AUTO, false))
+        setSwitch(R.id.swGeminiControl, prefs.getBool(Prefs.GEMINI_CONTROL, false))
         loadingSwitches = false
         updateCameraStatus(prefs.getBool(Prefs.CAMERA_ON, true))
     }
@@ -794,6 +816,7 @@ class MainActivity : Activity() {
     private fun wireButtons() {
         homeConnectButton.setOnClickListener { onConnectTapped() }
         focusConnectButton.setOnClickListener { onConnectTapped() }
+        voiceOffButton.setOnClickListener { askVoiceOff() }
         findViewById<View>(R.id.notNow).setOnClickListener { hideFocusOverlay() }
 
         findViewById<View>(R.id.homeOpenCamera).setOnClickListener { showPage(1) }
@@ -946,6 +969,17 @@ class MainActivity : Activity() {
             speak(describeAhead())
         }
         findViewById<Switch>(R.id.swVoiceCommands).setOnCheckedChangeListener { _, checked ->
+            // While every spoken word is off, this switch cannot quietly open
+            // the microphone again: it asks the same yes/no question instead.
+            if (voiceAllOff()) {
+                if (checked && !loadingSwitches) {
+                    loadingSwitches = true
+                    setSwitch(R.id.swVoiceCommands, false)
+                    loadingSwitches = false
+                    askVoiceOff()
+                }
+                return@setOnCheckedChangeListener
+            }
             prefs.setBool(Prefs.VOICE_COMMANDS, checked)
             if (checked) voiceCommands?.start() else voiceCommands?.stop()
         }
@@ -989,6 +1023,28 @@ class MainActivity : Activity() {
                     )
                 }
             )
+        }
+
+        // Gemini is a helper for the sentences the built-in list does not
+        // know. It is off unless somebody turns it on, and when it is off no
+        // request ever leaves the phone.
+        findViewById<Switch>(R.id.swGeminiControl).setOnCheckedChangeListener { _, checked ->
+            if (loadingSwitches) return@setOnCheckedChangeListener
+            if (checked == prefs.getBool(Prefs.GEMINI_CONTROL, false)) {
+                return@setOnCheckedChangeListener
+            }
+            prefs.setBool(Prefs.GEMINI_CONTROL, checked)
+            if (!checked) {
+                speak("Gemini control off. Only the built-in phrases work.")
+                return@setOnCheckedChangeListener
+            }
+            speak("Gemini control on. Say a command in your own words.")
+            if (prefs.getString(Prefs.GEMINI_KEY, "").isBlank()) {
+                speakLoud(
+                    "Gemini control is on, but there is no Google key yet. " +
+                        "Ask a helper to add it in the camera page."
+                )
+            }
         }
 
         // The Google key is a helper's job. It stays folded away unless the
@@ -1204,9 +1260,101 @@ class MainActivity : Activity() {
     //  Spoken commands
     // ---------------------------------------------------------
 
+    /** True when the companion switch has turned every spoken word off. */
+    private fun voiceAllOff(): Boolean = prefs.getBool(Prefs.VOICE_ALL_OFF, false)
+
+    /**
+     * A call started or ended.
+     *
+     * Listening and speaking stop at once, so neither the wearer's call nor
+     * the person on the other end is disturbed. Afterwards the ears come back
+     * only if they were open before.
+     */
+    private fun onCallState(nowInCall: Boolean) {
+        if (inCall == nowInCall) return
+        inCall = nowInCall
+        GlassesService.phoneInCall = nowInCall
+        if (nowInCall) {
+            voiceCommands?.stop()
+            svc()?.stopSpeaking()
+            fallbackVoice?.stop()
+            voiceStatus.text = "In a call. Voice paused."
+            return
+        }
+        updateListenButton()
+        updateDock()
+        if (isMicOn()) voiceCommands?.start()
+        voiceStatus.text = if (isMicOn()) "Listening" else "Microphone is off."
+    }
+
+    /** The top-right button always says what it will do. */
+    private fun updateVoiceOffUi() {
+        if (!::voiceOffButton.isInitialized) return
+        val off = voiceAllOff()
+        voiceOffButton.tag = if (off) "VOICE ON" else "VOICE OFF"
+        voiceOffButton.text = I18n.t(if (off) "VOICE ON" else "VOICE OFF")
+        voiceOffButton.contentDescription = I18n.t(
+            if (off) "Turn voice and reading aloud back on"
+            else "Turn off all voice and reading aloud"
+        )
+    }
+
+    /**
+     * The sighted-companion switch.
+     *
+     * A tap only asks: a big yes/no window appears and the same question is
+     * said out loud, so it can be answered by tapping or by saying yes or no.
+     * Nothing is silenced until one of those answers comes.
+     */
+    private fun askVoiceOff() {
+        if (inCall) return
+        if (voiceAllOff()) {
+            confirmThen(
+                "Turn voice and reading aloud back on?",
+                onYes = { setVoiceAllOff(false) },
+                onNo = { },
+                forceSpeech = true
+            )
+        } else {
+            confirmThen(
+                "Turn off all voice and reading aloud? SafeStep will stay silent " +
+                    "until you turn it back on.",
+                onYes = { setVoiceAllOff(true) },
+                onNo = { },
+                forceSpeech = true
+            )
+        }
+    }
+
+    private fun setVoiceAllOff(off: Boolean) {
+        prefs.setBool(Prefs.VOICE_ALL_OFF, off)
+        prefs.setBool(Prefs.VOICE_COMMANDS, !off)
+        if (off) {
+            svc()?.stopSpeaking()
+            fallbackVoice?.stop()
+            voiceCommands?.stop()
+            prefs.setBool(Prefs.LISTEN_PAUSED, true)
+            micOpened = false
+            voiceStatus.text = I18n.t("Voice is off.")
+        } else {
+            prefs.setBool(Prefs.LISTEN_PAUSED, false)
+            micOpened = true
+            voiceCommands?.listenNow()
+            voiceStatus.text = I18n.t("Listening")
+        }
+        loadingSwitches = true
+        setSwitch(R.id.swVoiceCommands, !off)
+        loadingSwitches = false
+        updateVoiceOffUi()
+        updateListenButton()
+        updateDock()
+        if (!off) speak("Voice and reading aloud are back on.")
+    }
+
     /** Says one sentence, through the glasses service if it is up. */
     private fun speak(text: String) {
         if (text.isBlank()) return
+        if (voiceAllOff() || inCall) return
         // Quiet means quiet: after "stop" the answers stay unsaid. Safety
         // warnings come from the camera service and still speak.
         if (prefs.getBool(Prefs.LISTEN_PAUSED, false)) return
@@ -1234,6 +1382,7 @@ class MainActivity : Activity() {
     /** Opened by four shakes or the volume pair: greet and start listening. */
     private fun greetFromShortcut() {
         hideFocusOverlay()
+        if (voiceAllOff()) return
         if (!prefs.getBool(Prefs.VOICE_COMMANDS, true)) return
         // The wearer shook the phone or pressed both volume keys: that is an
         // explicit "talk to me", so the ears may open now.
@@ -1275,6 +1424,10 @@ class MainActivity : Activity() {
     }
 
     private fun resumeListening(announce: Boolean = true) {
+        if (voiceAllOff()) {
+            askVoiceOff()
+            return
+        }
         micOpened = true
         prefs.setBool(Prefs.LISTEN_PAUSED, false)
         if (prefs.getBool(Prefs.VOICE_COMMANDS, true)) voiceCommands?.listenNow()
@@ -1286,6 +1439,7 @@ class MainActivity : Activity() {
 
     private fun isMicOn(): Boolean = micOpened &&
         !prefs.getBool(Prefs.LISTEN_PAUSED, false) &&
+        !voiceAllOff() &&
         prefs.getBool(Prefs.VOICE_COMMANDS, true)
 
     /** The button always says what the ears are doing right now. */
@@ -1293,6 +1447,7 @@ class MainActivity : Activity() {
         if (!::listenToggleButton.isInitialized) return
         listenToggleButton.text = I18n.t(
             when {
+                voiceAllOff() -> "🔇  VOICE IS OFF"
                 prefs.getBool(Prefs.LISTEN_PAUSED, false) -> "▶  START LISTENING"
                 !micOpened -> "🎤  START LISTENING"
                 else -> "⏸  STOP LISTENING"
@@ -1358,6 +1513,7 @@ class MainActivity : Activity() {
     /** Answers a deliberate tap, even while the app has been told to be quiet. */
     private fun speakLoud(text: String) {
         if (text.isBlank()) return
+        if (voiceAllOff() || inCall) return
         val service = svc()
         if (service != null) service.speakNow(text) else localVoice().say(text)
     }
@@ -1394,7 +1550,12 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun confirmThen(question: String, onYes: () -> Unit, onNo: () -> Unit) {
+    private fun confirmThen(
+        question: String,
+        onYes: () -> Unit,
+        onNo: () -> Unit,
+        forceSpeech: Boolean = false
+    ) {
         main.removeCallbacks(answerTimeout)
         waiting = Waiting(question, onYes, onNo)
         missedAnswers = 0
@@ -1405,9 +1566,12 @@ class MainActivity : Activity() {
         prefs.setBool(Prefs.LISTEN_PAUSED, false)
         updateListenButton()
         updateDock()
-        speakLoud(question)
+        // Even with every spoken word turned off, this one question is said:
+        // it is how the voice is turned back on. The ears listen for the
+        // answer too, so a blind wearer can say yes or no.
+        if (forceSpeech) localVoice().say(I18n.speak(question)) else speakLoud(question)
         showConfirmDialog(question)
-        if (prefs.getBool(Prefs.VOICE_COMMANDS, true)) voiceCommands?.listenNow()
+        if (forceSpeech || !voiceAllOff()) voiceCommands?.listenNow()
         main.postDelayed(answerTimeout, 20_000L)
     }
 
@@ -1503,6 +1667,9 @@ class MainActivity : Activity() {
         main.removeCallbacks(answerTimeout)
         dismissConfirmDialog()
         if (yes) question.onYes() else question.onNo()
+        // A one-off question must not leave the microphone open when the
+        // wearer has turned listening off.
+        if (voiceAllOff()) voiceCommands?.stop()
     }
 
     /**
@@ -1534,10 +1701,19 @@ class MainActivity : Activity() {
     private fun updateDock() {
         if (!::dockListen.isInitialized) return
         val ears = isMicOn()
-        dockListen.text = I18n.t(if (ears) "🎤\nStop" else "🎤\nStart")
+        dockListen.text = I18n.t(
+            when {
+                voiceAllOff() -> "🔇\nVoice off"
+                ears -> "🎤\nStop"
+                else -> "🎤\nStart"
+            }
+        )
         dockListen.contentDescription =
-            if (ears) "Microphone is on. Tap to stop listening."
-            else "Microphone is off. Tap to start listening."
+            when {
+                voiceAllOff() -> "Voice is off. Tap to turn it back on."
+                ears -> "Microphone is on. Tap to stop listening."
+                else -> "Microphone is off. Tap to start listening."
+            }
 
         val cameraOn = prefs.getBool(Prefs.CAMERA_ON, true) &&
             prefs.getBool(Prefs.SAFESTEP_ON, true)
@@ -1588,6 +1764,13 @@ class MainActivity : Activity() {
 
         // A tap asked a question: yes or no comes before every other command.
         answerPending(words)?.let { return it }
+
+        // In a call the phone belongs to the conversation, not the pavement.
+        if (inCall) return false
+
+        // Everything spoken is off: a conversation in the room is not a
+        // command, and only the question button above can turn it back on.
+        if (voiceAllOff()) return false
 
         // Silence first: the one command that must never wait behind another
         // action, and it is done in one step.
@@ -1714,7 +1897,8 @@ class MainActivity : Activity() {
                         "Navigate to, and a place. Change destination to, and a place. " +
                         "Start walking. Stop walking. Show the map. Camera on. Camera off. " +
                         "Flashlight on. Flashlight off. Battery. Connect the glasses. " +
-                        "Safe step off. Say stop to make me quiet, and start to wake me."
+                        "Safe step off. Say stop to make me quiet, and start to wake me. " +
+                        "Say, voice off, to silence every spoken word."
                 )
                 return true
             }
@@ -1743,13 +1927,118 @@ class MainActivity : Activity() {
                 return true
             }
 
+            has("voice", "off") -> {
+                // The spoken way to the same switch, with the same yes/no.
+                askVoiceOff()
+                return true
+            }
+
             has("map") -> {
                 showPage(2)
                 speak("Map open. Tap the map, or say, navigate to, and the place.")
                 return true
             }
         }
+
+        // Nothing local matched. With Gemini control on, the AI maps the very
+        // same sentence onto the very same actions; with it off, an unknown
+        // sentence is simply not a command.
+        if (prefs.getBool(Prefs.GEMINI_CONTROL, false)) {
+            askGemini(said)
+            return true
+        }
         return false
+    }
+
+    /**
+     * Hands one unknown sentence to Gemini and performs only an action the
+     * app already has. The AI can mishear, but it can never do anything new.
+     */
+    private fun askGemini(spoken: String) {
+        val key = prefs.getString(Prefs.GEMINI_KEY, "").trim()
+        if (key.isBlank()) {
+            speak(
+                "Gemini control is on, but there is no Google key yet. " +
+                    "Ask a helper to add it in the camera page."
+            )
+            return
+        }
+        speak("One moment.")
+        val model = prefs.getString(Prefs.GEMINI_MODEL, "")
+        GeminiBrain.command(spoken, key, model) { action, place ->
+            runOnUiThread { runAiAction(action, place) }
+        }
+    }
+
+    private fun runAiAction(action: String, place: String) {
+        when (action) {
+            "where_am_i" -> {
+                showPage(2)
+                if (svc() != null) svc()?.whereAmI()
+                else speak("Opening SafeStep. Allow the permissions, then ask again.")
+            }
+
+            "describe_ahead" -> speak(describeAhead())
+
+            "where_should_i_go" -> {
+                showPage(2)
+                if (svc() != null) svc()?.whereShouldIGo()
+                else speak("FootPilot is still starting. Ask again in a moment.")
+            }
+
+            "start_walking" -> startWalking()
+
+            "stop_walking" -> {
+                svc()?.stopNavigation()
+                speak("Walking stopped.")
+            }
+
+            "open_map" -> {
+                showPage(2)
+                speak("Map open.")
+            }
+
+            "camera_on" -> {
+                applyCameraSwitch(true)
+                speak("The camera is on.")
+            }
+
+            "camera_off" -> {
+                applyCameraSwitch(false)
+                speak("The camera is off.")
+            }
+
+            "torch_on" -> setTorch(true)
+            "torch_off" -> setTorch(false)
+
+            "battery" -> speak(
+                svc()?.batteryText() ?: "The phone battery is still being read."
+            )
+
+            "help" -> speak(
+                "You can say: where am I. What is in front of me. Where should I go. " +
+                    "Navigate to, and a place. Start walking. Stop walking. Camera on. " +
+                    "Camera off. Flashlight on. Flashlight off. Battery. Connect the glasses."
+            )
+
+            "connect_glasses" -> onConnectTapped()
+            "silence" -> pauseListening()
+            "wake" -> resumeListening()
+
+            "navigate" -> {
+                if (place.isBlank()) {
+                    speak("Say the name of the place.")
+                } else {
+                    showPage(2)
+                    destinationText.text = "Looking for $place…"
+                    speak("Finding $place. Starting the walk.")
+                    if (svc() != null) svc()?.searchDestination(place, true)
+                    else speak("FootPilot is still starting. Ask again in a moment.")
+                }
+            }
+
+            else -> speak("I did not understand that. Say, help, to hear the commands.")
+        }
     }
 
     /** The camera on or off, from the switch and from the voice command. */

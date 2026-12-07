@@ -422,15 +422,21 @@ class GlassesService : Service(), SafeStepBle.Listener {
             }
         }
 
+        /**
+         * A turn instruction is the thing that keeps the wearer walking the
+         * right way, so it is always spoken: it does not wait for the glasses
+         * to be connected, and no switch can silence it by accident. Only the
+         * master voice switch, the sighted-companion mode and a phone call
+         * still stop it, like every other spoken word.
+         */
         override fun navSay(text: String) {
             if (!voiceAllowed()) return
-            if (!sessionActive || !ble.isReady()) return
-            if (prefs.getBool(Prefs.VOICE_NAV, true)) voice.say(text, false)
+            voice.say(text, false)
         }
 
         override fun navSayNow(text: String) {
             if (!voiceAllowed()) return
-            if (prefs.getBool(Prefs.VOICE_NAV, true)) voice.say(text, false)
+            voice.say(text, false)
         }
 
         override fun navPoint(lat: Double, lng: Double, name: String) {

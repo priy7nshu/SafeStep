@@ -89,14 +89,27 @@ not. A build is not a test of voice, GPS, Bluetooth, camera or installation.
 Every user-facing switch and choice belongs on the **Settings** tab, grouped in
 this order so a blind user can learn one route and keep it:
 
-1. Manual — voice & vibration
-2. Manual — opening the app (volume pair, four shakes, accessibility)
-3. SafeStep — camera & warnings
-4. SafeStep — what should speak
-5. FootPilot — navigation & turns (including "Read turn instructions aloud")
-6. Language — screen, voice and microphone together
+1. Gemini AI — brain API key, save/paste/remove (the key also switches AI on)
+2. Language — screen, voice and microphone together
+3. Manual — voice & vibration, and the fixed shake/volume wake path
+4. SafeStep — camera & warnings
+5. SafeStep — what should speak
+6. Commands & AI
+7. FootPilot — navigation & turns (including "Read turn instructions aloud")
+8. Power — two-step "Turn off SafeStep"
 
 Rules:
+
+- There is one key entry only, in the first Settings section. Do not add another
+  key box or helper key page.
+- Turning the app off (button, voice, or AI) always asks **two** yes/no
+  questions through `confirmThen`; both are answered by voice or by tapping.
+- The app sleeps at midnight unless a walk is active; while navigating it says
+  so and checks again in ten minutes.
+- Sleep stops camera, microphone, navigation and speech, keeps the glasses
+  service alive for four-shake wake, and relies on `KeyTriggerService` for the
+  volume pair. Wake must not be behind a switch.
+- The old wake switches were removed on purpose; do not re-add them.
 
 - Add a new preference in three places: `Prefs.kt`, `loadSwitches()`, and
   `bindSwitch()`/its listener in `MainActivity.kt`. A switch that saves nothing
@@ -104,7 +117,8 @@ Rules:
 - Do **not** add a flashlight/torch switch. The torch is automatic: on in
   darkness, off in light, through `CameraSafetyService`.
 - Keep the top jump buttons (`settingsJumpManual`, `settingsJumpSafe`,
-  `settingsJumpFoot`) working when sections move.
+  `settingsJumpFoot`, `settingsJumpCommands`, `settingsJumpLanguage`) working
+  when sections move.
 - Labels must say what happens, not the technical name ("Read turn instructions
   aloud", not "TTS nav"). No switch may silently disable a safety warning.
 

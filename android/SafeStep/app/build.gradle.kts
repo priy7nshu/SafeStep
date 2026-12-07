@@ -17,8 +17,8 @@ android {
         targetSdk = 34
         // Bump versionCode for every APK people will install: Android only
         // accepts an update whose versionCode is higher than the installed one.
-        versionCode = 16
-        versionName = "1.6-purple"
+        versionCode = 17
+        versionName = "1.7-sleep"
 
         // Phones only. The old build carried x86 and x86_64 machine code for
         // emulators and desktop test machines, which was over half the file

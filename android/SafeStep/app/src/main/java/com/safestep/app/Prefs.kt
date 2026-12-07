@@ -101,5 +101,9 @@ class Prefs(context: Context) {
 
         // Let Gemini understand commands said in the wearer's own words
         const val GEMINI_CONTROL = "gemini_control"
+
+        // The app was turned off (at midnight or by command) and is waiting
+        // for four shakes or the volume pair before it starts again.
+        const val SLEEPING = "sleeping"
     }
 }

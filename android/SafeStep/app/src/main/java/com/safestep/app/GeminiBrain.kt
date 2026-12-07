@@ -43,6 +43,7 @@ object GeminiBrain {
         "cancel_destination",
         "ai_on",
         "ai_off",
+        "app_off",
         "open_settings",
         "battery",
         "help",
@@ -183,6 +184,7 @@ object GeminiBrain {
         cancel_destination stop the walk and forget the chosen place
         ai_on             turn the AI assistant on
         ai_off            turn the AI assistant off
+        app_off           turn the whole app off; it will ask twice first
         open_settings     show the settings page
         battery           phone battery level
         help              list the commands

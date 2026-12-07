@@ -38,6 +38,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.camera.view.PreviewView
 import org.json.JSONObject
+import java.util.Calendar
 import java.util.Locale
 
 /**
@@ -85,7 +86,6 @@ class MainActivity : Activity() {
 
     private lateinit var destinationText: TextView
     private lateinit var liveAddressText: TextView
-    private lateinit var geminiField: EditText
     private lateinit var settingsGeminiKey: EditText
     private lateinit var settingsGeminiStatus: TextView
     private lateinit var shortcutStatus: TextView
@@ -161,6 +161,12 @@ class MainActivity : Activity() {
      */
     private var micOpened = false
 
+    /** Clear the sleep flag once, as soon as this launch or wake reaches the screen. */
+    private var wokeFromSleep = false
+
+    /** Midnight has spoken its warning; saying cancel or stay keeps the app on. */
+    private var midnightPending = false
+
     /** Used only when the glasses service (which owns the usual voice) is off. */
     private var fallbackVoice: Voice? = null
 
@@ -170,6 +176,12 @@ class MainActivity : Activity() {
         prefs = Prefs(this)
         // English, Hindi or Bangla, before anything speaks or listens.
         I18n.load(prefs)
+        // Four shakes or the volume pair (or a deliberate tap on the icon)
+        // open this screen after the app has gone to sleep.
+        if (prefs.getBool(Prefs.SLEEPING, false)) {
+            prefs.setBool(Prefs.SLEEPING, false)
+            wokeFromSleep = true
+        }
 
         appContent = findViewById(R.id.appContent)
         focusOverlay = findViewById(R.id.focusOverlay)
@@ -197,7 +209,6 @@ class MainActivity : Activity() {
         langBn = findViewById(R.id.langBn)
         destinationText = findViewById(R.id.destinationText)
         liveAddressText = findViewById(R.id.liveAddressText)
-        geminiField = findViewById(R.id.geminiField)
         settingsGeminiKey = findViewById(R.id.settingsGeminiKey)
         settingsGeminiStatus = findViewById(R.id.settingsGeminiStatus)
         shortcutStatus = findViewById(R.id.shortcutStatus)
@@ -240,7 +251,6 @@ class MainActivity : Activity() {
         pageFoot = findViewById(R.id.pageFoot)
         pageSettings = findViewById(R.id.pageSettings)
 
-        geminiField.setText(prefs.getString(Prefs.GEMINI_KEY, ""))
         settingsGeminiKey.setText(prefs.getString(Prefs.GEMINI_KEY, ""))
         updateGeminiStatus()
 
@@ -288,6 +298,17 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         // Opened again by the volume shortcut or four shakes.
+        if (midnightPending) {
+            midnightPending = false
+            scheduleMidnightSleep()
+        }
+        if (prefs.getBool(Prefs.SLEEPING, false)) {
+            prefs.setBool(Prefs.SLEEPING, false)
+            main.removeCallbacks(finishSleep)
+            svc()?.wakeFromSleep()
+            wokeFromSleep = false
+            attachCamera()
+        }
         hideFocusOverlay()
         attachTries = 0
         attachService()
@@ -296,6 +317,9 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // The screen is on its way out after a shutdown: do not restart the
+        // camera or the ears just because a dialog closed.
+        if (prefs.getBool(Prefs.SLEEPING, false)) return
         resumed = true
         attachTries = 0
         cameraTries = 0
@@ -342,6 +366,11 @@ class MainActivity : Activity() {
         }
         updateGeminiStatus()
         if (GlassesService.canRun(this)) GlassesService.start(this)
+        if (wokeFromSleep) {
+            svc()?.wakeFromSleep()
+            wokeFromSleep = false
+        }
+        scheduleMidnightSleep()
         attachCamera()
         updateShortcutStatus()
         if (mapLoaded) {
@@ -387,6 +416,7 @@ class MainActivity : Activity() {
         dismissConfirmDialog()
         main.removeCallbacksAndMessages(null)
         voiceCommands?.stop()
+        if (prefs.getBool(Prefs.SLEEPING, false)) CameraSafetyService.stop(this)
         runCatching { fallbackVoice?.shutdown() }
     }
 
@@ -626,9 +656,6 @@ class MainActivity : Activity() {
     /** Volume Up + Volume Down, while this screen is open. */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
-            if (!prefs.getBool(Prefs.TRIGGER_VOLUME, true)) {
-                return super.onKeyDown(keyCode, event)
-            }
             val now = SystemClock.elapsedRealtime()
             if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) lastVolUpAt = now
             else lastVolDownAt = now
@@ -683,7 +710,6 @@ class MainActivity : Activity() {
         setSwitch(R.id.swGeminiControl, hasKey)
         loadingSwitches = false
 
-        if (::geminiField.isInitialized) geminiField.setText(key)
         if (::settingsGeminiKey.isInitialized) settingsGeminiKey.setText(key)
         updateGeminiStatus()
         updateDock()
@@ -716,110 +742,6 @@ class MainActivity : Activity() {
             else ->
                 "Brain key saved, but AI control is off. Turn it on under Commands & AI."
         }
-    }
-
-    /**
-     * A big, simple window for the key: it opens over the page, so the box and
-     * the keyboard are always reachable, however far the page is scrolled.
-     */
-    private fun showKeyDialog() {
-        val pad = (16 * resources.displayMetrics.density).toInt()
-
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, 0)
-        }
-
-        box.addView(TextView(this).apply {
-            text = "Vehicles, people and animals work without a key. Traffic lights, " +
-                "potholes, walls and steps need a free key from Google.\n\n" +
-                "1. Tap “Get a free key from Google”.\n" +
-                "2. Sign in with any Google account.\n" +
-                "3. Tap “Create API key”, then copy it.\n" +
-                "4. Come back, tap “Paste key”, then Save."
-            textSize = 14f
-            setTextColor(Color.parseColor("#FF283A2D"))
-        })
-
-        val field = EditText(this).apply {
-            hint = "Your key goes here"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-            setText(prefs.getString(Prefs.GEMINI_KEY, ""))
-            setSelection(text.length)
-            minHeight = (56 * resources.displayMetrics.density).toInt()
-        }
-        box.addView(field)
-
-        box.addView(Button(this).apply {
-            text = "Paste key"
-            isAllCaps = false
-            setOnClickListener {
-                val clip = getSystemService(CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                val text = clip?.primaryClip?.takeIf { it.itemCount > 0 }
-                    ?.getItemAt(0)?.coerceToText(this@MainActivity)?.toString()?.trim().orEmpty()
-                if (text.isBlank()) {
-                    Toast.makeText(
-                        this@MainActivity,
-                        "Nothing to paste yet. Copy the key first.",
-                        Toast.LENGTH_LONG
-                    ).show()
-                } else {
-                    field.setText(text)
-                    field.setSelection(text.length)
-                }
-            }
-        })
-
-        box.addView(Button(this).apply {
-            text = "Get a free key from Google"
-            isAllCaps = false
-            setOnClickListener {
-                runCatching {
-                    startActivity(
-                        Intent(
-                            Intent.ACTION_VIEW,
-                            Uri.parse("https://aistudio.google.com/apikey")
-                        )
-                    )
-                }
-            }
-        })
-
-        AlertDialog.Builder(this)
-            .setTitle("Google key (optional)")
-            .setView(ScrollView(this).apply { addView(box) })
-            .setPositiveButton("Save") { _, _ -> saveKey(field.text.toString()) }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun showKeyGuide() {
-        AlertDialog.Builder(this)
-            .setTitle("Traffic lights and potholes")
-            .setMessage(
-                "Vehicles and obstacles already work by themselves, with no key " +
-                    "and no internet.\n\n" +
-                    "Reading light colours, potholes, walls and steps needs a free " +
-                    "key from Google. It costs nothing.\n\n" +
-                    "1. Tap “Get the free key”.\n" +
-                    "2. Sign in with any Google account.\n" +
-                    "3. Tap “Create API key”.\n" +
-                    "4. Copy the long text it shows.\n" +
-                    "5. Paste it in the box and tap Save key.\n\n" +
-                    "Everything else keeps working without it."
-            )
-            .setPositiveButton("Get the free key") { _, _ ->
-                runCatching {
-                    startActivity(
-                        Intent(
-                            Intent.ACTION_VIEW,
-                            Uri.parse("https://aistudio.google.com/apikey")
-                        )
-                    )
-                }
-            }
-            .setNegativeButton("Close", null)
-            .show()
     }
 
     private fun updateConnectState(connected: Boolean) {
@@ -868,8 +790,6 @@ class MainActivity : Activity() {
         setSwitch(R.id.swNavVib, prefs.getBool(Prefs.VIB_NAV, true))
         setSwitch(R.id.swNavDistance, prefs.getBool(Prefs.VOICE_DISTANCE, false))
         setSwitch(R.id.swNavTurnAhead, prefs.getBool(Prefs.NAV_TURN_AHEAD, true))
-        setSwitch(R.id.swTriggerVolume, prefs.getBool(Prefs.TRIGGER_VOLUME, true))
-        setSwitch(R.id.swTriggerShake, prefs.getBool(Prefs.TRIGGER_SHAKE, true))
         setSwitch(R.id.swVoiceCommands, prefs.getBool(Prefs.VOICE_COMMANDS, true))
         setSwitch(R.id.swGeminiControl, prefs.getBool(Prefs.GEMINI_CONTROL, true))
         loadingSwitches = false
@@ -921,6 +841,9 @@ class MainActivity : Activity() {
         }
         findViewById<Button>(R.id.settingsClearGemini).setOnClickListener { saveKey("") }
 
+        // Two questions, spoken or tapped, before the whole app goes off.
+        findViewById<Button>(R.id.btnShutdownApp).setOnClickListener { askShutdown() }
+
         // Big jump buttons: one tap takes the page to that group of settings.
         findViewById<Button>(R.id.settingsJumpManual).setOnClickListener {
             scrollSettingsTo(R.id.secManual)
@@ -967,28 +890,6 @@ class MainActivity : Activity() {
             }
         }
 
-        findViewById<Button>(R.id.saveGeminiButton).setOnClickListener {
-            saveKey(geminiField.text.toString())
-        }
-
-        findViewById<Button>(R.id.geminiHelpButton).setOnClickListener { showKeyGuide() }
-
-        // One big button right under the camera card, so the key can be added
-        // without hunting and scrolling for a small box.
-        findViewById<Button>(R.id.keyButton).setOnClickListener { showKeyDialog() }
-
-        // Copying a key on a phone is hard: one tap pastes and saves it.
-        findViewById<Button>(R.id.pasteGeminiButton).setOnClickListener {
-            val clip = getSystemService(CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-            val text = clip?.primaryClip?.takeIf { it.itemCount > 0 }
-                ?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
-            if (text.isBlank()) {
-                cameraStatus.text = "Copy your key first, then tap Paste key."
-            } else {
-                saveKey(text)
-            }
-        }
-
         bindSwitch(R.id.swVoiceMaster, Prefs.VOICE_MASTER)
         bindSwitch(R.id.swSafetyVoice, Prefs.VOICE_SAFETY)
         bindSwitch(R.id.swVoiceVehicle, Prefs.VOICE_VEHICLE)
@@ -1004,7 +905,6 @@ class MainActivity : Activity() {
         bindSwitch(R.id.swDictate, Prefs.DICTATE)
         bindSwitch(R.id.swCloudEye, Prefs.CLOUD_ON)
         bindSwitch(R.id.swSmartLearn, Prefs.SMART_LEARN)
-        bindSwitch(R.id.swTriggerVolume, Prefs.TRIGGER_VOLUME)
 
         // The whole system, in one slide, in one tap — but a tap, not a
         // promise: an accidental slide asks first and changes nothing until
@@ -1047,11 +947,6 @@ class MainActivity : Activity() {
         findViewById<Switch>(R.id.swVoiceMaster).setOnCheckedChangeListener { _, checked ->
             prefs.setBool(Prefs.VOICE_MASTER, checked)
             svc()?.refreshVoice()
-        }
-
-        findViewById<Switch>(R.id.swTriggerShake).setOnCheckedChangeListener { _, checked ->
-            prefs.setBool(Prefs.TRIGGER_SHAKE, checked)
-            svc()?.restartShakeWatch()
         }
 
         findViewById<Switch>(R.id.swNavDistance).setOnCheckedChangeListener { _, checked ->
@@ -1118,20 +1013,9 @@ class MainActivity : Activity() {
             if (prefs.getString(Prefs.GEMINI_KEY, "").isBlank()) {
                 speakLoud(
                     "Gemini control is on, but there is no Google key yet. " +
-                        "Ask a helper to add it in the camera page."
+                        "Add it at the top of Settings."
                 )
             }
-        }
-
-        // The Google key is a helper's job. It stays folded away unless the
-        // helper asks for it, so nobody has to meet an "API key" on setup.
-        val keyCard = findViewById<View>(R.id.keyCard)
-        keyCard.visibility =
-            if (prefs.getBool(Prefs.ADVANCED_OPEN, false)) View.VISIBLE else View.GONE
-        findViewById<Button>(R.id.advancedButton).setOnClickListener {
-            val open = keyCard.visibility != View.VISIBLE
-            keyCard.visibility = if (open) View.VISIBLE else View.GONE
-            prefs.setBool(Prefs.ADVANCED_OPEN, open)
         }
     }
 
@@ -1772,6 +1656,101 @@ class MainActivity : Activity() {
         return true
     }
 
+    // ---------------------------------------------------------
+    //  Power: two questions, then a real sleep
+    // ---------------------------------------------------------
+
+    /**
+     * Turning the whole app off takes two answers, spoken or tapped. The
+     * first asks what will stop; the second makes sure it was not a misheard
+     * command. Nothing changes until both are yes.
+     */
+    private fun askShutdown() {
+        confirmThen(
+            question = "Turn off SafeStep? The camera, voice, walking and warnings will stop.",
+            onYes = {
+                confirmThen(
+                    question = "Are you sure? Shake four times or press both volume keys to turn it on again.",
+                    onYes = { sleepNow() },
+                    onNo = { speakLoud("Cancelled. Nothing changed.") }
+                )
+            },
+            onNo = { speakLoud("Cancelled. Nothing changed.") }
+        )
+    }
+
+    /**
+     * Stop every part of the app, say how to wake it, then close the screen.
+     * The glasses service stays alive only to watch for four shakes; the
+     * accessibility service keeps the volume pair working.
+     */
+    private fun sleepNow(announce: Boolean = true) {
+        if (isFinishing || prefs.getBool(Prefs.SLEEPING, false)) return
+        midnightPending = false
+        main.removeCallbacks(midnightCheck)
+
+        if (announce) {
+            speakLoud(
+                "SafeStep is going to sleep. Shake the phone four times, or press both volume keys, to wake it."
+            )
+        }
+        // Stop the dangerous parts at once, then leave the screen up just long
+        // enough for the sentence to finish. SLEEPING also keeps a stray
+        // resume from turning the camera back on.
+        prefs.setBool(Prefs.SLEEPING, true)
+        waiting = null
+        dismissConfirmDialog()
+        voiceCommands?.stop()
+        svc()?.stopNavigation()
+        CameraSafetyService.stop(this)
+
+        val wait = if (announce && !voiceAllOff()) 4500L else 0L
+        main.removeCallbacks(finishSleep)
+        main.postDelayed(finishSleep, wait)
+    }
+
+    private val midnightCheck = Runnable { onMidnight() }
+
+    /** The last step of a shutdown; cancelled if four shakes arrive first. */
+    private val finishSleep = Runnable {
+        svc()?.enterSleep()
+        finishAndRemoveTask()
+    }
+
+    /** Sleep at the next midnight, even if the screen has been left open. */
+    private fun scheduleMidnightSleep() {
+        main.removeCallbacks(midnightCheck)
+        val now = Calendar.getInstance()
+        val next = (now.clone() as Calendar).apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            if (!after(now)) add(Calendar.DAY_OF_YEAR, 1)
+        }
+        main.postDelayed(midnightCheck, next.timeInMillis - now.timeInMillis)
+    }
+
+    private fun onMidnight() {
+        if (isFinishing || prefs.getBool(Prefs.SLEEPING, false)) return
+
+        // Never go dark in the middle of a walk. Try again in ten minutes,
+        // when the person may be standing still.
+        if (svc()?.isNavigating() == true) {
+            speakLoud("It is midnight. SafeStep will stay awake until this walk ends.")
+            main.postDelayed(midnightCheck, 10 * 60 * 1000L)
+            return
+        }
+
+        midnightPending = true
+        speakLoud(
+            "It is midnight. SafeStep is going to sleep in twelve seconds. Say cancel to stay awake, or shake the phone four times or press both volume keys to wake it later."
+        )
+        main.postDelayed({
+            if (midnightPending) sleepNow(announce = false)
+        }, 12_000L)
+    }
+
     /** One tap on the dock's AI button: full-sentence understanding on or off. */
     private fun toggleAi() {
         val on = !prefs.getBool(Prefs.GEMINI_CONTROL, true)
@@ -1867,6 +1846,15 @@ class MainActivity : Activity() {
         // A tap asked a question: yes or no comes before every other command.
         answerPending(words)?.let { return it }
 
+        // The midnight warning is the one automatic shutdown that can still
+        // be called off by voice.
+        if (midnightPending && words.any { it in setOf("cancel", "stay", "awake", "wait") }) {
+            midnightPending = false
+            speakLoud("Staying awake.")
+            scheduleMidnightSleep()
+            return true
+        }
+
         // In a call the phone belongs to the conversation, not the pavement.
         if (inCall) return false
 
@@ -1876,6 +1864,16 @@ class MainActivity : Activity() {
 
         // Silence first: the one command that must never wait behind another
         // action, and it is done in one step.
+        // The whole app, not just the safety warnings. It asks twice before
+        // anything stops, because this is the one command that ends the walk.
+        if (has("shut", "down") || has("power", "off") ||
+            has("close", "app") || has("exit", "app") || has("quit", "app") ||
+            has("turn", "off", "app") || has("close", "safestep")
+        ) {
+            askShutdown()
+            return true
+        }
+
         if (has("safe", "step", "off") || has("safestep", "off") ||
             has("stop", "everything")
         ) {
@@ -2036,8 +2034,9 @@ class MainActivity : Activity() {
                         "Navigate to, and a place. Change destination to, and a place. " +
                         "Start walking. Stop walking. Show the map. Camera on. Camera off. " +
                         "Battery. Connect the glasses. Cancel destination. Settings. " +
-                        "AI on. AI off. Safe step off. Say stop to make me quiet, " +
-                        "and start to wake me. Say, voice off, to silence every spoken word."
+                        "AI on. AI off. Safe step off. Turn off the app. " +
+                        "Say stop to make me quiet, and start to wake me. " +
+                        "Say, voice off, to silence every spoken word."
                 )
                 return true
             }
@@ -2118,6 +2117,13 @@ class MainActivity : Activity() {
      * questions and reversible UI changes run straight away.
      */
     private fun runAiAction(action: String, place: String) {
+        // Powering off always takes the same two questions, whichever way the
+        // request arrived: spoken, tapped, or chosen by the AI.
+        if (action == "app_off") {
+            askShutdown()
+            return
+        }
+
         val question = when (action) {
             "safe_step_off" ->
                 "Turn SafeStep off? The glasses will stop warning you."
@@ -2240,7 +2246,8 @@ class MainActivity : Activity() {
             "help" -> speak(
                 "You can say: where am I. What is in front of me. Where should I go. " +
                     "Navigate to, and a place. Cancel destination. Start walking. " +
-                    "Stop walking. Settings. AI on. AI off. Battery. Connect the glasses."
+                    "Stop walking. Settings. AI on. AI off. Battery. Connect the glasses. " +
+                    "Turn off the app."
             )
 
             "connect_glasses" -> onConnectTapped()

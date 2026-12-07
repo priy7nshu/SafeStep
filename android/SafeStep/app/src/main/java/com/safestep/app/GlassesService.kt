@@ -288,7 +288,8 @@ class GlassesService : Service(), SafeStepBle.Listener {
 
     /** Every spoken word, including warnings, can be turned off at once. */
     private fun voiceAllowed(): Boolean =
-        prefs.getBool(Prefs.VOICE_MASTER, true) &&
+        !prefs.getBool(Prefs.SLEEPING, false) &&
+            prefs.getBool(Prefs.VOICE_MASTER, true) &&
             !prefs.getBool(Prefs.VOICE_ALL_OFF, false) &&
             !phoneInCall
 
@@ -345,6 +346,20 @@ class GlassesService : Service(), SafeStepBle.Listener {
     fun isNavigating(): Boolean = footPilot.isNavigating()
 
     fun stopNavigation() = footPilot.stop()
+
+    /** The app was turned off: stop the walk and go quiet, but keep the shake
+     *  and volume wake paths alive. */
+    fun enterSleep() {
+        footPilot.stop()
+        voice.stop()
+        setStatus("SafeStep is asleep. Shake four times or press both volume keys to wake it.")
+    }
+
+    /** Woken by four shakes, the volume pair, or a deliberate app launch. */
+    fun wakeFromSleep() {
+        setStatus(if (ble.isReady()) "Glasses connected" else "Glasses not connected")
+        if (wantConnection && !ble.isReady()) connect()
+    }
 
     /** "Cancel my destination": stop walking and forget the place. */
     fun clearDestination() = footPilot.clearDestination()
@@ -502,9 +517,16 @@ class GlassesService : Service(), SafeStepBle.Listener {
     }
 
     private fun setStatus(text: String) {
-        currentStatus = text
-        updateNotification(text)
-        main.post { statusListener?.invoke(text) }
+        // While asleep, Bluetooth changes must not replace the one line that
+        // tells the wearer how to wake the app.
+        val shown = if (prefs.getBool(Prefs.SLEEPING, false)) {
+            "SafeStep is asleep. Shake four times or press both volume keys to wake it."
+        } else {
+            text
+        }
+        currentStatus = shown
+        updateNotification(shown)
+        main.post { statusListener?.invoke(shown) }
     }
 
     // ---------------------------------------------------------
@@ -572,8 +594,8 @@ class GlassesService : Service(), SafeStepBle.Listener {
     //  Four-shake launch (optional slider)
     // ---------------------------------------------------------
     private fun startShakeWatch() {
-        // On by default, so four shakes work without setting anything up.
-        if (!prefs.getBool(Prefs.TRIGGER_SHAKE, true)) return
+        // Always on. Waking the app after it sleeps must not depend on a
+        // setting that can be switched off.
         shakeHits = 0
         firstShakeAt = 0L
         shaking = false
@@ -631,7 +653,7 @@ class GlassesService : Service(), SafeStepBle.Listener {
                     shakeHits = 0
                     firstShakeAt = 0L
                     lastShakeAt = now
-                    if (prefs.getBool(Prefs.TRIGGER_SHAKE, true)) onFourShakes()
+                    onFourShakes()
                 }
                 return
             }

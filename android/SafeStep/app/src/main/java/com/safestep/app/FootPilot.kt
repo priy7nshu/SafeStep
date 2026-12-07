@@ -12,6 +12,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -50,6 +51,9 @@ class FootPilot(
 
         /** Centre the map here (used by "Where am I?"). */
         fun navPoint(lat: Double, lng: Double, name: String)
+
+        /** The walk is over: anything needed only while walking can stop. */
+        fun navFinished()
     }
 
     private data class NavStep(
@@ -88,6 +92,22 @@ class FootPilot(
     private var lastFix: Location? = null
     private var awaitingWhere = false
 
+    /** The route line itself, so "off the road" is not confused with "far from a turn". */
+    private var routePoints: MutableList<DoubleArray> = ArrayList()
+
+    /** Which way the phone is facing, from the compass while a walk is running. */
+    private var headingDeg: Float? = null
+
+    /** The last fix was old: wait for a real one before asking for a route. */
+    private var awaitingFirstFix = false
+
+    /** Times of the last heading hints, so they are not repeated every second. */
+    private var lastHeadingHintAt = 0L
+    private var lastStraightHintAt = 0L
+
+    /** Distance to the corner at the last fix, to notice walking past it. */
+    private var lastDistToStep = -1f
+
     /** Standing still: the last time the wearer actually moved. */
     private var lastMoveAt: Long = 0L
     private var lastMoveLat: Double = 0.0
@@ -100,6 +120,16 @@ class FootPilot(
     private var lastNearAt: Long = 0L
 
     fun isNavigating(): Boolean = navigating
+
+    /**
+     * The compass, in degrees from north, while a walk is running.
+     *
+     * It lets the spoken guidance follow the way the phone (and so the map
+     * pointer) is really facing, not just the distance to the next corner.
+     */
+    fun setHeading(degrees: Float) {
+        headingDeg = ((degrees % 360f) + 360f) % 360f
+    }
 
     fun destinationName(): String = destination
 
@@ -300,6 +330,7 @@ class FootPilot(
 
         navigating = true
         steps = ArrayList()
+        routePoints = ArrayList()
         stepIndex = 0
         announcedApproach = false
         lastAnnouncedBucket = -1
@@ -309,10 +340,34 @@ class FootPilot(
         lastMoveLng = 0.0
         lastStillReminderAt = 0L
         lastNearAt = 0L
+        lastHeadingHintAt = 0L
+        lastStraightHintAt = 0L
+        lastDistToStep = -1f
+
+        startLocationUpdates()
+
+        // The phone's "last known" position can be hours old. A route built
+        // from it would start somewhere else and the walk would begin "off
+        // the route". Wait for one real fix first.
+        awaitingFirstFix =
+            System.currentTimeMillis() - fix.time > 60_000L || fix.accuracy > 200f
+        if (awaitingFirstFix) {
+            cb.navStatus("Finding your exact position…")
+            cb.navSay("Finding your exact position. One moment.")
+            main.postDelayed({
+                if (awaitingFirstFix) {
+                    awaitingFirstFix = false
+                    navigating = false
+                    stopLocationUpdates()
+                    cb.navStatus("No GPS yet. Go outdoors and try again")
+                    cb.navSay("I still cannot find your position. Go outdoors and try again.")
+                }
+            }, 20_000L)
+            return
+        }
 
         cb.navStatus("Finding a walking route…")
         requestRoute(fix, false)
-        startLocationUpdates()
     }
 
     fun stop() {
@@ -321,8 +376,11 @@ class FootPilot(
             return
         }
         navigating = false
+        awaitingFirstFix = false
         steps = ArrayList()
+        routePoints = ArrayList()
         stepIndex = 0
+        lastDistToStep = -1f
         stopLocationUpdates()
         cb.navClear()
         cb.navStatus("Navigation stopped")
@@ -512,6 +570,17 @@ class FootPilot(
                 val total = route.getDouble("distance").roundToInt()
                 val minutes = (route.getDouble("duration") / 60.0).roundToInt().coerceAtLeast(1)
                 val geoJson = route.getJSONObject("geometry").toString()
+                // The whole line, in order: lat, lng. This is what tells a
+                // walker who stepped two metres to the side from one who has
+                // really wandered away from the road.
+                val line = ArrayList<DoubleArray>()
+                runCatching {
+                    val c = route.getJSONObject("geometry").getJSONArray("coordinates")
+                    for (i in 0 until c.length()) {
+                        val p = c.getJSONArray(i)
+                        line.add(doubleArrayOf(p.getDouble(1), p.getDouble(0)))
+                    }
+                }
                 val arr = route.getJSONArray("legs").getJSONObject(0).getJSONArray("steps")
 
                 val parsed = ArrayList<NavStep>()
@@ -552,18 +621,36 @@ class FootPilot(
                 main.post {
                     if (!navigating && !recalc) return@post
                     steps = parsed
+                    routePoints = line
+                    awaitingFirstFix = false
                     totalMeters = total
                     stepIndex = 0
                     announcedApproach = false
                     lastAnnouncedBucket = -1
+                    lastDistToStep = -1f
+                    lastHeadingHintAt = 0L
+                    lastStraightHintAt = 0L
                     cb.navRoute(geoJson)
                     cb.navStatus("Route ready: $total metres, about $minutes minutes")
                     if (recalc) {
                         cb.navSay("New route ready. Continue.")
                     } else {
+                        // The first thing the wearer needs is the first thing
+                        // the map pointer will do: straight on, or which way
+                        // the very first turn goes and how far it is.
+                        val first = parsed.firstOrNull()
+                        val opening = when {
+                            first == null -> "Walk straight until you feel a buzz."
+                            first.side < 0 ->
+                                "In ${roundToTen(first.distanceM.toFloat())} metres, turn left."
+                            first.side > 0 ->
+                                "In ${roundToTen(first.distanceM.toFloat())} metres, turn right."
+                            first.distanceM > 10 ->
+                                "Walk straight for ${roundToTen(first.distanceM.toFloat())} metres."
+                            else -> "Walk straight until you feel a buzz."
+                        }
                         cb.navSay(
-                            "Route ready. $total metres, about $minutes minutes. " +
-                                "Walk straight until you feel a buzz."
+                            "Route ready. $total metres, about $minutes minutes. $opening"
                         )
                     }
                 }
@@ -666,6 +753,13 @@ class FootPilot(
             reportWhere(loc)
             return
         }
+        // The route was waiting for a real fix: now there is one.
+        if (awaitingFirstFix && navigating) {
+            awaitingFirstFix = false
+            cb.navStatus("Finding a walking route…")
+            requestRoute(loc, false)
+            return
+        }
         if (!navigating || steps.isEmpty()) return
         if (stepIndex >= steps.size) {
             arrived()
@@ -701,8 +795,14 @@ class FootPilot(
             else -> ""
         }
 
-        // Clearly away from the route: rebuild it.
-        if (dist > 150f && stepIndex < steps.size - 1) {
+        // Clearly away from the road we were told to walk: rebuild the route.
+        //
+        // This used to compare the distance to the NEXT TURN, so every
+        // straight stretch longer than 150 metres looked like being lost and
+        // the app recalculated over and over. The route line itself is the
+        // only honest answer to "am I still on the way?"
+        val offRoute = distanceToRoute(loc.latitude, loc.longitude)
+        if (offRoute > 60.0 && routePoints.size > 1) {
             if (now - lastRecalcAt > 20000) {
                 lastRecalcAt = now
                 cb.navBuzz("Y", 2500)
@@ -724,6 +824,52 @@ class FootPilot(
             cb.navBuzz(if (target.side < 0) "AL" else "AR", 700)
             guide("Still here. Turn $side after $metres metres.")
         }
+
+        // Which way the route wants the wearer to go, compared with the way
+        // the phone is really pointing. This is what makes the spoken turn
+        // follow the turning pointer on the map instead of only counting the
+        // distance down to the next corner.
+        val routeBearing = FloatArray(1)
+        Location.distanceBetween(
+            loc.latitude, loc.longitude, target.endLat, target.endLng, routeBearing
+        )
+        val facing = headingDeg
+            ?: if (loc.hasBearing() && loc.speed > 0.6f) loc.bearing else null
+        val moving = now - lastMoveAt < 6000L
+        if (facing != null && moving && dist > 15f) {
+            val diff = wrap180(routeBearing[0] - facing)
+            if (abs(diff) > 55f && now - lastHeadingHintAt > 15000L) {
+                lastHeadingHintAt = now
+                cb.navBuzz(if (diff > 0) "AR" else "AL", 500)
+                guide(
+                    if (diff > 0) "Turn right to stay on the route."
+                    else "Turn left to stay on the route."
+                )
+            } else if (abs(diff) < 25f && dist > 60f &&
+                now - lastStraightHintAt > 45000L
+            ) {
+                lastStraightHintAt = now
+                guide("Go straight for ${roundToTen(dist)} metres.")
+            }
+        }
+
+        // Walked past the corner without turning: a GPS jump can skip the
+        // "turn now" distance, and then the old code asked for the same turn
+        // for ever. Move on to the next instruction instead.
+        if (lastDistToStep in 0f..14f && dist > 30f && moving) {
+            stepIndex++
+            lastDistToStep = -1f
+            announcedApproach = false
+            lastNearAt = 0L
+            if (stepIndex >= steps.size) {
+                arrived()
+            } else {
+                cb.navStatus("Next: ${steps[stepIndex].instruction}")
+                guide("Missed the turn. Next, ${steps[stepIndex].instruction.lowercase()}.")
+            }
+            return
+        }
+        lastDistToStep = dist
 
         // The early warning, one short buzz on the side of the turn.
         if (target.side != 0 && !announcedApproach && dist < 40f && dist >= 16f &&
@@ -755,12 +901,24 @@ class FootPilot(
                 else -> guide("Keep going straight.")
             }
             stepIndex++
+            lastDistToStep = -1f
             announcedApproach = false
             lastNearAt = 0L
             if (stepIndex >= steps.size) {
                 arrived()
             } else {
-                cb.navStatus("Next: ${steps[stepIndex].instruction}")
+                val next = steps[stepIndex]
+                val nextDist = FloatArray(1)
+                Location.distanceBetween(
+                    loc.latitude, loc.longitude, next.endLat, next.endLng, nextDist
+                )
+                cb.navStatus("Next: ${next.instruction}")
+                // A blind walker should not have to ask what comes after the
+                // corner: say it while the turn is being made.
+                guide(
+                    "Next, ${next.instruction.lowercase()} in " +
+                        "${roundToTen(nextDist[0])} metres."
+                )
             }
             return
         }
@@ -786,6 +944,45 @@ class FootPilot(
         if (prefs.getBool(Prefs.VOICE_NAV, true)) cb.navSay(text)
     }
 
+    /** The shortest way round the circle, so 350° to 10° is 20°, not 340°. */
+    private fun wrap180(degrees: Float): Float {
+        var d = degrees % 360f
+        if (d > 180f) d -= 360f
+        if (d < -180f) d += 360f
+        return d
+    }
+
+    /** Metres from a point to the nearest part of the route line. */
+    private fun distanceToRoute(lat: Double, lng: Double): Double {
+        if (routePoints.size < 2) return 0.0
+        var best = Double.MAX_VALUE
+        for (i in 0 until routePoints.size - 1) {
+            val d = metresToSegment(lat, lng, routePoints[i], routePoints[i + 1])
+            if (d < best) best = d
+        }
+        return if (best == Double.MAX_VALUE) 0.0 else best
+    }
+
+    /** Flat point-to-segment distance: exact enough at walking scale. */
+    private fun metresToSegment(
+        lat: Double, lng: Double, a: DoubleArray, b: DoubleArray
+    ): Double {
+        val k = 111_320.0
+        val cosLat = max(0.05, cos(Math.toRadians(lat)))
+        val ax = (a[1] - lng) * k * cosLat
+        val ay = (a[0] - lat) * k
+        val bx = (b[1] - lng) * k * cosLat
+        val by = (b[0] - lat) * k
+        val dx = bx - ax
+        val dy = by - ay
+        val len2 = dx * dx + dy * dy
+        val t = if (len2 <= 0.0) 0.0 else ((-ax) * dx + (-ay) * dy) / len2
+        val clamped = t.coerceIn(0.0, 1.0)
+        val px = ax + clamped * dx
+        val py = ay + clamped * dy
+        return sqrt(px * px + py * py)
+    }
+
     /** 38 m is said as "40 metres", 12 m as "10 metres": easier to hold on to. */
     private fun roundToTen(metres: Float): Int {
         val ten = (metres / 10f).roundToInt() * 10
@@ -802,11 +999,14 @@ class FootPilot(
         if (!navigating) return
         navigating = false
         stopLocationUpdates()
+        routePoints = ArrayList()
+        lastDistToStep = -1f
         cb.navStatus("You have arrived")
         cb.navBuzz("Z", 3000)
         guide("You have reached your destination.")
         // The walk is over: put the map back the way it was found, so it does
         // not keep turning with the phone while the wearer stands still.
         cb.navClear()
+        cb.navFinished()
     }
 }

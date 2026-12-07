@@ -112,12 +112,15 @@ The script uses JDK 21 and Gradle 8.9, the versions the shipped APK was built
 with. Full setup notes are in [`apk-secrets/README.md`](apk-secrets/README.md)
 and [`AGENTS.md`](AGENTS.md).
 
-Or, with Gradle 8.9 and JDK 21 already installed:
+Or, with JDK 21 installed:
 
 ```bash
-JAVA_HOME=/path/to/jdk-21 /path/to/gradle-8.9/bin/gradle -p android/SafeStep assembleDebug
-JAVA_HOME=/path/to/jdk-21 /path/to/gradle-8.9/bin/gradle -p android/SafeStep assembleRelease
+cd android/SafeStep
+JAVA_HOME=/path/to/jdk-21 ./gradlew assembleDebug
+JAVA_HOME=/path/to/jdk-21 ./gradlew assembleRelease
 ```
+
+The committed Gradle 8.9 wrapper downloads itself on first use.
 
 `-Pmini=true` builds a smaller release (arm64 only, code stripped).
 
@@ -149,7 +152,7 @@ safestep-repo/
       ├─ build.gradle.kts
       ├─ settings.gradle.kts
       ├─ gradle.properties
-      ├─ gradle/wrapper/gradle-wrapper.properties
+      ├─ gradlew, gradle/wrapper/
       └─ app/
          ├─ build.gradle.kts
          ├─ proguard-rules.pro

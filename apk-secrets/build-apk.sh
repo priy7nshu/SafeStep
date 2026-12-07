@@ -21,17 +21,18 @@ if [[ -z "${JAVA_HOME:-}" || ! -x "$JAVA_HOME/bin/java" ]]; then
 fi
 export JAVA_HOME
 
-# Gradle 8.9: the repository has no gradlew script.
-gradle_bin="${GRADLE_BIN:-}"
-if [[ -z "$gradle_bin" ]]; then
-  if [[ -x /tmp/gradle-8.9/bin/gradle ]]; then
-    gradle_bin=/tmp/gradle-8.9/bin/gradle
-  elif command -v gradle >/dev/null 2>&1; then
-    gradle_bin="$(command -v gradle)"
-  fi
-fi
-if [[ -z "$gradle_bin" ]]; then
-  echo "Gradle 8.9 not found. Set GRADLE_BIN, or follow apk-secrets/README.md." >&2
+# Prefer the wrapper committed in the repository: it downloads Gradle 8.9
+# itself, so a fresh clone needs only a JDK.
+if [[ -x "$project/gradlew" ]]; then
+  gradle_cmd=("$project/gradlew")
+elif [[ -n "${GRADLE_BIN:-}" ]]; then
+  gradle_cmd=("$GRADLE_BIN")
+elif [[ -x /tmp/gradle-8.9/bin/gradle ]]; then
+  gradle_cmd=(/tmp/gradle-8.9/bin/gradle)
+elif command -v gradle >/dev/null 2>&1; then
+  gradle_cmd=("$(command -v gradle)")
+else
+  echo "No Gradle found. The repository wrapper needs network access; see apk-secrets/README.md." >&2
   exit 1
 fi
 
@@ -40,6 +41,6 @@ if [[ ! -f "$project/local.properties" ]]; then
   cp "$root/apk-secrets/local.properties" "$project/local.properties"
 fi
 
-"$gradle_bin" -p "$project" assembleDebug --console=plain
+"${gradle_cmd[@]}" -p "$project" assembleDebug --console=plain
 echo
 echo "APK: $project/app/build/outputs/apk/debug/app-debug.apk"

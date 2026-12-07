@@ -12,7 +12,7 @@ something works on a phone when only the compiler was run.
 android/SafeStep/          Android app (Kotlin, package com.safestep.app)
   app/src/main/            source, resources, assets — always tracked
   app/build.gradle.kts     module build + signing
-  gradle/wrapper/…         wrapper properties only; there is NO gradlew script
+  gradlew, gradle/wrapper/  committed Gradle 8.9 wrapper
 apk-secrets/               tracked build inputs and the shared signing key
 dist/SafeStep-debug.apk    the APK people install; refresh after a real build
 firmware/SafeStep_BLE/     ESP32 controller
@@ -29,7 +29,7 @@ output (`build/`, `.gradle/`) and editor noise only. Never add `src/`, `res/`,
 | --- | --- |
 | AGP | 8.7.3 |
 | Kotlin | 2.0.21 |
-| Gradle | 8.9 |
+| Gradle | 8.9 (committed wrapper) |
 | JDK | 21 (Gradle 8.9 does **not** run on Java 25) |
 | compileSdk / targetSdk | 34 |
 | minSdk | 26 |
@@ -40,9 +40,14 @@ cp apk-secrets/local.properties android/SafeStep/local.properties   # if missing
 ./apk-secrets/build-apk.sh
 ```
 
-The script finds JDK 21 and Gradle 8.9, or explain in `apk-secrets/README.md`
-how to install them. Android Studio's bundled JBR is Java 25 on the development
-machine; point `JAVA_HOME` at JDK 21 for command-line builds.
+The script uses JDK 21 and the committed `gradlew`, which downloads Gradle 8.9
+on first run. Android Studio's bundled JBR is Java 25 on the development
+machine; point `JAVA_HOME` at JDK 21 for command-line builds. Direct command:
+
+```bash
+cd android/SafeStep
+JAVA_HOME=/path/to/jdk-21 ./gradlew assembleDebug
+```
 
 After any change that will ship:
 
@@ -72,8 +77,8 @@ Run at minimum:
 
 ```bash
 ./apk-secrets/build-apk.sh            # must print BUILD SUCCESSFUL
-JAVA_HOME=/path/to/jdk-21 /path/to/gradle-8.9/bin/gradle \
-  -p android/SafeStep lintDebug       # no new error-level findings
+cd android/SafeStep
+JAVA_HOME=/path/to/jdk-21 ./gradlew lintDebug   # zero errors
 ```
 
 For behaviour changes, say what was actually checked on hardware and what was

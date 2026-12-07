@@ -10,7 +10,7 @@ being scattered across ignored files.
 | --- | --- |
 | Android Gradle Plugin | 8.7.3 |
 | Kotlin | 2.0.21 |
-| Gradle | 8.9 (named by `android/SafeStep/gradle/wrapper/gradle-wrapper.properties`) |
+| Gradle | 8.9 (wrapper included: `android/SafeStep/gradlew`) |
 | JDK | 21 (Temurin 21.0.13.1 was used) |
 | compileSdk / targetSdk | 34 |
 | minSdk | 26 |
@@ -32,23 +32,16 @@ a JDK 21 instead of using Studio's JBR from the command line.
    ```
 
    Edit `sdk.dir` in that copy if the SDK lives somewhere else.
-4. Get Gradle 8.9. The repository has no `gradlew` script, only
-   `gradle/wrapper/gradle-wrapper.properties`, so either
-
-   - open `android/SafeStep` in Android Studio (it supplies the wrapper), or
-   - download the distribution once:
-
-     ```bash
-     curl -fsSL -o /tmp/gradle-8.9-bin.zip https://services.gradle.org/distributions/gradle-8.9-bin.zip
-     unzip -q /tmp/gradle-8.9-bin.zip -d /tmp
-     ```
+4. Gradle needs no separate install: `android/SafeStep/gradlew` is committed
+   and downloads Gradle 8.9 on first use.
 
 ## Build
 
 From this repository:
 
 ```bash
-JAVA_HOME=/path/to/jdk-21 /tmp/gradle-8.9/bin/gradle -p android/SafeStep assembleDebug
+cd android/SafeStep
+JAVA_HOME=/path/to/jdk-21 ./gradlew assembleDebug
 ```
 
 or use the helper script in this folder:

@@ -141,6 +141,39 @@ class CameraSafetyService : LifecycleService() {
         }
     }
 
+    /**
+     * Puts the light out even when the camera is between binds.
+     *
+     * A switch-off asked for while the camera was unbound used to be dropped
+     * silently, and nothing ever asked again, so the LED stayed on. This tries
+     * now and a few more times shortly after, then gives up.
+     */
+    private fun switchTorchOff(tries: Int = 0) {
+        if (switchTorch(false)) return
+        if (tries >= 5) return
+        main.postDelayed({ switchTorchOff(tries + 1) }, 1_500L)
+    }
+
+    /**
+     * Puts back the light the wearer had, on a camera that has just bound.
+     *
+     * A fresh bind comes back with its torch off, even when the wearer is
+     * still standing in the dark, so a light that was on is lit again.
+     */
+    private fun restoreLights() {
+        if (prefs.getBool(Prefs.TORCH, false)) {
+            setTorch(true)
+            return
+        }
+        if (!prefs.getBool(Prefs.TORCH_AUTO, false)) return
+        startAutoTorch()
+        if (autoLit) {
+            switchTorch(true)
+        } else if (autoTorch?.isDark() == true) {
+            onDark(true)
+        }
+    }
+
     // ---------------------------------------------------------
     //  The light that comes on by itself
     // ---------------------------------------------------------
@@ -206,7 +239,7 @@ class CameraSafetyService : LifecycleService() {
         autoBlocked = false
         if (autoLit) {
             autoLit = false
-            switchTorch(false)
+            switchTorchOff()
         }
     }
 
@@ -237,6 +270,10 @@ class CameraSafetyService : LifecycleService() {
                 if (switchTorch(false)) {
                     statusListener?.invoke("the light is back — flashlight off")
                     updateNotification("Watching the road ahead")
+                } else {
+                    // The camera is between binds; put it out as soon as it
+                    // is back instead of leaving the LED lit for good.
+                    switchTorchOff(1)
                 }
             }
             return
@@ -399,7 +436,7 @@ class CameraSafetyService : LifecycleService() {
             autoTorch?.stop()
             if (autoLit) {
                 autoLit = false
-                switchTorch(false)
+                switchTorchOff()
             }
             updateNotification("Paused during the call")
             statusListener?.invoke("in a call — watching paused")
@@ -425,6 +462,9 @@ class CameraSafetyService : LifecycleService() {
         callWatcher = null
         autoTorch?.stop()
         autoTorch = null
+        // The LED must not outlive the camera: put it out before releasing it.
+        autoLit = false
+        switchTorch(false)
         runCatching { provider?.unbindAll() }
         provider = null
         runCatching { brain.stop() }
@@ -652,11 +692,7 @@ class CameraSafetyService : LifecycleService() {
                 cameraTries = 0
                 statusListener?.invoke("watching the road")
                 updateNotification("Watching the road ahead")
-                if (prefs.getBool(Prefs.TORCH, false)) setTorch(true)
-                if (prefs.getBool(Prefs.TORCH_AUTO, false)) {
-                    startAutoTorch()
-                    if (autoTorch?.isDark() == true) onDark(true)
-                }
+                restoreLights()
             } else if (provider != null) {
                 retryCamera()
             }
@@ -791,11 +827,7 @@ class CameraSafetyService : LifecycleService() {
             statusListener?.invoke("watching the road")
             updateNotification("Watching the road ahead")
             Log.i(TAG, "Camera bound, picture=$previewBound")
-            if (prefs.getBool(Prefs.TORCH, false)) setTorch(true)
-            if (prefs.getBool(Prefs.TORCH_AUTO, false)) {
-                startAutoTorch()
-                if (autoTorch?.isDark() == true) onDark(true)
-            }
+            restoreLights()
         } else {
             retryCamera()
         }

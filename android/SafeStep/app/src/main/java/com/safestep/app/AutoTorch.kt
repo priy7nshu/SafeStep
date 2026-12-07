@@ -44,6 +44,11 @@ class AutoTorch(private val onDarkChange: (Boolean) -> Unit) {
     fun isDark(): Boolean = dark
 
     fun start() {
+        // A camera rebind starts the watcher again. Resetting a watcher that
+        // is already running used to clear `dark` while the torch was lit, so
+        // the "bright enough, switch it off" branch could never run again and
+        // the light stayed on. Only a stopped watcher starts from scratch.
+        if (running) return
         running = true
         smooth = -1f
         darkSince = 0L

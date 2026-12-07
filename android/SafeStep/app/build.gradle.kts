@@ -15,8 +15,10 @@ android {
         applicationId = "com.safestep.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 15
-        versionName = "1.5-purple"
+        // Bump versionCode for every APK people will install: Android only
+        // accepts an update whose versionCode is higher than the installed one.
+        versionCode = 16
+        versionName = "1.6-purple"
 
         // Phones only. The old build carried x86 and x86_64 machine code for
         // emulators and desktop test machines, which was over half the file
@@ -31,31 +33,27 @@ android {
     // ------------------------------------------------------------------
     //  Signing
     // ------------------------------------------------------------------
-    //  The release key is deliberately NOT part of this repository.
-    //  The original project kept safestep-release.jks in the project root and
-    //  its password in this file, so anyone who cloned it could sign an update
-    //  that phones would install over the real app. That is not safe to share.
+    //  One shared key, committed in apk-secrets/, signs both debug and release
+    //  builds. That is deliberate: the repository is private, and a single
+    //  signature is what lets an APK built on any desktop install over the one
+    //  already on the phone. Different keys cause the Android installer to
+    //  refuse the update ("App not installed").
     //
-    //  To make a signed release build, create android/keystore.properties
-    //  (git-ignored, never committed) with these four lines:
+    //  Do not reuse this key for a public Play Store release: anybody who can
+    //  read the repository could sign an update. Make a fresh key for that.
     //
-    //      storeFile=safestep-release.jks
-    //      storePassword=your-own-password
-    //      keyAlias=safestep
-    //      keyPassword=your-own-password
-    //
-    //  and put your own .jks next to it. The same four values can be given
-    //  as environment variables (SAFESTEP_STORE_FILE,
-    //  SAFESTEP_STORE_PASSWORD, SAFESTEP_KEY_ALIAS, SAFESTEP_KEY_PASSWORD)
-    //  for CI.
-    //
-    //  If there is no key, `assembleRelease` still builds an unsigned APK
-    //  (app-release-unsigned.apk). `assembleDebug` needs no key at all.
-    val keystorePropsFile = rootProject.file("keystore.properties")
+    //  The same four values can also be supplied as environment variables
+    //  (SAFESTEP_STORE_FILE, SAFESTEP_STORE_PASSWORD, SAFESTEP_KEY_ALIAS,
+    //  SAFESTEP_KEY_PASSWORD) for CI.
+    val sharedKeystoreFile = rootProject.file("../../apk-secrets/keystore.properties")
+    val legacyKeystoreFile = rootProject.file("keystore.properties")
+    val keystorePropsFile = when {
+        sharedKeystoreFile.exists() -> sharedKeystoreFile
+        legacyKeystoreFile.exists() -> legacyKeystoreFile
+        else -> null
+    }
     val keystoreProps = Properties().apply {
-        if (keystorePropsFile.exists()) {
-            keystorePropsFile.inputStream().use { load(it) }
-        }
+        keystorePropsFile?.inputStream()?.use { load(it) }
     }
 
     fun keystoreValue(name: String, envName: String): String? =
@@ -65,7 +63,7 @@ android {
     val storeFileProp = keystoreValue("storeFile", "SAFESTEP_STORE_FILE")
 
     signingConfigs {
-        create("release") {
+        create("shared") {
             if (storeFileProp != null) {
                 storeFile = rootProject.file(storeFileProp)
                 storePassword = keystoreValue("storePassword", "SAFESTEP_STORE_PASSWORD")
@@ -75,15 +73,21 @@ android {
         }
     }
 
+    val sharedKeyReady = storeFileProp != null &&
+        signingConfigs.getByName("shared").storeFile?.exists() == true
+
     buildTypes {
+        debug {
+            // The same shared key as release, so debug updates replace debug
+            // builds made on other machines without an uninstall.
+            if (sharedKeyReady) signingConfig = signingConfigs.getByName("shared")
+        }
         release {
             // -Pmini=true also strips code the app never calls.
             isMinifyEnabled = mini
-            // Only sign when a key is actually configured, otherwise build
-            // unsigned instead of failing on a missing file.
-            if (storeFileProp != null) {
-                signingConfig = signingConfigs.getByName("release")
-            }
+            // Sign when the shared key is present; otherwise build unsigned
+            // instead of failing on a missing file.
+            if (sharedKeyReady) signingConfig = signingConfigs.getByName("shared")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

@@ -20,6 +20,7 @@ import android.util.Size
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.core.ImageProxy
@@ -695,6 +696,9 @@ class CameraSafetyService : LifecycleService() {
      * phones. With the focal length and the sensor size, the pixels a thing
      * takes up can be turned into metres honestly.
      */
+    // CameraX marks the Camera2 interop experimental; the AndroidX opt-in
+    // annotation is the form lint recognises for Kotlin code.
+    @androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
     private fun readLens() {
         val bound = camera ?: return
         try {

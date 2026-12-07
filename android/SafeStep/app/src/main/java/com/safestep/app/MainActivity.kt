@@ -126,6 +126,9 @@ class MainActivity : Activity() {
 
     /** True while the phone is in a call: no listening, no reading aloud. */
     private var inCall = false
+
+    /** True while SafeStep's own voice is coming out of the speaker. */
+    private var appSpeaking = false
     private var callWatcher: CallWatcher? = null
     private var mapLoaded = false
     private var mapAskedForFix = false
@@ -310,12 +313,17 @@ class MainActivity : Activity() {
         }
 
         ensurePermissions()
+        // Speech can carry on in the service while this screen is away, so
+        // take the real state from the speaker instead of a stale flag.
+        appSpeaking = svc()?.isSpeaking() == true || fallbackVoice?.speaking == true
         val listening = prefs.getBool(Prefs.VOICE_COMMANDS, true)
         // Opening the app does not open the microphone. It waits until the
         // wearer asks for it, so a pocket conversation or a bus ride is never
         // heard by mistake.
         if (listening && micOpened && !voiceAllOff()) voiceCommands?.start()
         else voiceCommands?.stop()
+        // A sentence still being spoken keeps the ears shut until it ends.
+        if (appSpeaking) voiceCommands?.pause()
         updateListenButton()
         updateDock()
         voiceStatus.text = when {
@@ -485,6 +493,9 @@ class MainActivity : Activity() {
         styleLanguage(langEn, I18n.lang == I18n.EN)
         styleLanguage(langHi, I18n.lang == I18n.HI)
         styleLanguage(langBn, I18n.lang == I18n.BN)
+        styleLanguage(findViewById(R.id.setLangEn), I18n.lang == I18n.EN)
+        styleLanguage(findViewById(R.id.setLangHi), I18n.lang == I18n.HI)
+        styleLanguage(findViewById(R.id.setLangBn), I18n.lang == I18n.BN)
     }
 
     private fun styleLanguage(button: Button, active: Boolean) {
@@ -494,6 +505,13 @@ class MainActivity : Activity() {
         button.setTextColor(
             if (active) Color.WHITE else Color.parseColor("#FF182A1E")
         )
+    }
+
+    /** Scroll the Settings page so a whole group starts at the top. */
+    private fun scrollSettingsTo(sectionId: Int) {
+        val scroll = pageSettings as? ScrollView ?: return
+        val section = findViewById<View>(sectionId)
+        scroll.post { scroll.smoothScrollTo(0, section.top) }
     }
 
     // ---------------------------------------------------------
@@ -561,11 +579,12 @@ class MainActivity : Activity() {
         }
 
         // The app speaking and the app listening never overlap, or the
-        // microphone hears SafeStep's own voice.
-        // The ears stay open while the app talks, so saying "stop" cuts the
-        // sentence off. Its own words are filtered out in handleVoicePhrase.
+        // microphone hears SafeStep's own voice and treats it as a command.
+        // The ears close the moment speech starts and reopen after a short
+        // tail once the speaker is really quiet.
         service.speakingListener = { speaking ->
-            if (!speaking) voiceCommands?.resume()
+            appSpeaking = speaking
+            if (speaking) voiceCommands?.pause() else voiceCommands?.resume()
         }
 
         updateConnectState(service.isConnected())
@@ -807,6 +826,7 @@ class MainActivity : Activity() {
         setSwitch(R.id.swCloudEye, prefs.getBool(Prefs.CLOUD_ON, true))
         setSwitch(R.id.swSafeStepOn, prefs.getBool(Prefs.SAFESTEP_ON, true))
         setSwitch(R.id.swSmartLearn, prefs.getBool(Prefs.SMART_LEARN, true))
+        setSwitch(R.id.swNavVoice, prefs.getBool(Prefs.VOICE_NAV, true))
         setSwitch(R.id.swNavVib, prefs.getBool(Prefs.VIB_NAV, true))
         setSwitch(R.id.swNavDistance, prefs.getBool(Prefs.VOICE_DISTANCE, false))
         setSwitch(R.id.swNavTurnAhead, prefs.getBool(Prefs.NAV_TURN_AHEAD, true))
@@ -834,6 +854,29 @@ class MainActivity : Activity() {
         langEn.setOnClickListener { chooseLanguage(I18n.EN) }
         langHi.setOnClickListener { chooseLanguage(I18n.HI) }
         langBn.setOnClickListener { chooseLanguage(I18n.BN) }
+
+        // The same language choice is repeated inside Settings, where a
+        // person looking for a setting expects to find it.
+        findViewById<Button>(R.id.setLangEn).setOnClickListener { chooseLanguage(I18n.EN) }
+        findViewById<Button>(R.id.setLangHi).setOnClickListener { chooseLanguage(I18n.HI) }
+        findViewById<Button>(R.id.setLangBn).setOnClickListener { chooseLanguage(I18n.BN) }
+
+        // Big jump buttons: one tap takes the page to that group of settings.
+        findViewById<Button>(R.id.settingsJumpManual).setOnClickListener {
+            scrollSettingsTo(R.id.secManual)
+        }
+        findViewById<Button>(R.id.settingsJumpSafe).setOnClickListener {
+            scrollSettingsTo(R.id.secSafe)
+        }
+        findViewById<Button>(R.id.settingsJumpFoot).setOnClickListener {
+            scrollSettingsTo(R.id.secFoot)
+        }
+        findViewById<Button>(R.id.settingsJumpCommands).setOnClickListener {
+            scrollSettingsTo(R.id.secCommands)
+        }
+        findViewById<Button>(R.id.settingsJumpLanguage).setOnClickListener {
+            scrollSettingsTo(R.id.secLanguage)
+        }
 
         // The map, as big as the phone will make it, and one way back.
         findViewById<Button>(R.id.mapFullButton).setOnClickListener { enterMapFullScreen() }
@@ -893,6 +936,7 @@ class MainActivity : Activity() {
         bindSwitch(R.id.swVoiceAnimal, Prefs.VOICE_ANIMAL)
         bindSwitch(R.id.swVoiceObstacle, Prefs.VOICE_OBSTACLE)
         bindSwitch(R.id.swVoiceLight, Prefs.VOICE_LIGHT)
+        bindSwitch(R.id.swNavVoice, Prefs.VOICE_NAV)
         bindSwitch(R.id.swNavVib, Prefs.VIB_NAV)
         bindSwitch(R.id.swNavDistance, Prefs.VOICE_DISTANCE)
         bindSwitch(R.id.swNavTurnAhead, Prefs.NAV_TURN_AHEAD)
@@ -1344,7 +1388,8 @@ class MainActivity : Activity() {
         val engine = Voice(this)
         engine.enabled = prefs.getBool(Prefs.VOICE_MASTER, true)
         engine.onSpeakingChanged = { speaking ->
-            if (!speaking) voiceCommands?.resume()
+            appSpeaking = speaking
+            if (speaking) voiceCommands?.pause() else voiceCommands?.resume()
         }
         fallbackVoice = engine
         return engine
@@ -1737,6 +1782,10 @@ class MainActivity : Activity() {
             .trim()
         val words = said.split(" ").filter { it.isNotEmpty() }.toSet()
         if (words.isEmpty()) return false
+
+        // Second lock against the app answering itself: a word caught in the
+        // moment the microphone was closing is still the app's own voice.
+        if (appSpeaking) return false
 
         fun has(vararg wanted: String) = wanted.all { it in words }
 
@@ -2512,6 +2561,11 @@ class MainActivity : Activity() {
     //  The map starts at the phone's own position
     // ---------------------------------------------------------
     private fun bestLastLocation(): Location? {
+        val fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        val coarse = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!fine && !coarse) return null
         val lm = getSystemService(LOCATION_SERVICE) as? LocationManager ?: return null
         return try {
             val gps = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)

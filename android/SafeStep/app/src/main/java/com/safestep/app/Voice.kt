@@ -39,6 +39,19 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
     @Volatile
     private var recent: List<String> = emptyList()
 
+    /**
+     * The sentences the engine has been handed but not finished yet.
+     *
+     * A queue reports onStart/onDone per sentence, so without this the app
+     * looks silent in the gap between two sentences and the microphone opens
+     * in the middle of what it is saying.
+     */
+    private val pending = HashSet<String>()
+    private var nextUtterance = 0
+
+    /** Old words are forgotten once their echo can no longer be picked up. */
+    private val forgetRecent = Runnable { recent = emptyList() }
+
     fun recentText(): String = recent.joinToString(" ")
 
     init {
@@ -54,14 +67,14 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
 
         runCatching {
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) = setSpeaking(true)
-                override fun onDone(utteranceId: String?) = setSpeaking(false)
+                override fun onStart(utteranceId: String?) = utteranceStarted(utteranceId)
+                override fun onDone(utteranceId: String?) = utteranceFinished(utteranceId)
 
                 @Deprecated("Deprecated in Java")
-                override fun onError(utteranceId: String?) = setSpeaking(false)
+                override fun onError(utteranceId: String?) = utteranceFinished(utteranceId)
 
                 override fun onStop(utteranceId: String?, interrupted: Boolean) =
-                    setSpeaking(false)
+                    utteranceFinished(utteranceId)
             })
         }
     }
@@ -110,12 +123,32 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
         }
     }
 
+    private fun utteranceStarted(id: String?) {
+        if (id == null) return
+        val wasQuiet = synchronized(pending) {
+            val first = pending.isEmpty()
+            pending.add(id)
+            first
+        }
+        if (wasQuiet) setSpeaking(true)
+    }
+
+    private fun utteranceFinished(id: String?) {
+        if (id == null) return
+        val nowQuiet = synchronized(pending) {
+            pending.remove(id)
+            pending.isEmpty()
+        }
+        if (nowQuiet) setSpeaking(false)
+    }
+
     private fun setSpeaking(value: Boolean) {
         if (speaking == value) return
         speaking = value
-        // Once the app is quiet, its old words are no longer a reason to
-        // ignore what the wearer says next.
-        if (!value) recent = emptyList()
+        // Once the app is quiet, its old words stay a little longer: a phone
+        // microphone and Bluetooth glasses can still be ringing with them.
+        main.removeCallbacks(forgetRecent)
+        if (!value) main.postDelayed(forgetRecent, ECHO_MEMORY_MS)
         main.post { onSpeakingChanged?.invoke(value) }
     }
 
@@ -127,12 +160,14 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
         recent = (recent + text).takeLast(3)
         val said = I18n.speak(text)
         val mode = if (interrupt) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-        runCatching { tts?.speak(said, mode, null, "safestep") }
+        val id = "safestep-${nextUtterance++}"
+        runCatching { tts?.speak(said, mode, null, id) }
     }
 
     /** For a warning that must not wait behind a long sentence. */
     fun stop() {
         runCatching { tts?.stop() }
+        synchronized(pending) { pending.clear() }
         setSpeaking(false)
     }
 
@@ -143,6 +178,12 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
         }
         tts = null
         ready = false
+        synchronized(pending) { pending.clear() }
         setSpeaking(false)
+    }
+
+    companion object {
+        /** How long the app's last words are remembered after it stops. */
+        private const val ECHO_MEMORY_MS = 10_000L
     }
 }

@@ -328,6 +328,9 @@ class GlassesService : Service(), SafeStepBle.Listener {
     /** The sentences just said, so the ears can ignore the app's own voice. */
     fun lastSpoken(): String = voice.recentText()
 
+    /** True while a sentence is still coming out of the speaker. */
+    fun isSpeaking(): Boolean = voice.speaking
+
     fun savedDestination(): String = footPilot.destinationName()
 
     fun setDestination(name: String, lat: Double, lng: Double) =

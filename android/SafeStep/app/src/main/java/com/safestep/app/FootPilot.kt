@@ -11,6 +11,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -276,7 +277,7 @@ class FootPilot(
 
     private fun distanceWords(km: Double): String = when {
         km < 1.0 -> "less than a kilometre"
-        km < 10.0 -> "about ${String.format("%.1f", km)} kilometres"
+        km < 10.0 -> "about ${String.format(Locale.US, "%.1f", km)} kilometres"
         else -> "about ${km.roundToInt()} kilometres"
     }
 
@@ -387,7 +388,7 @@ class FootPilot(
             val address = reverseGeocode(lat, lng)
             main.post {
                 val where = address
-                    ?: "latitude ${String.format("%.5f", lat)}, longitude ${String.format("%.5f", lng)}"
+                    ?: "latitude ${String.format(Locale.US, "%.5f", lat)}, longitude ${String.format(Locale.US, "%.5f", lng)}"
                 val accuracy = loc.accuracy.roundToInt()
                 val near = if (accuracy > 0) " Accurate to about $accuracy metres." else ""
                 val text = "You are at $where.$near$next"
@@ -430,7 +431,7 @@ class FootPilot(
         Location.distanceBetween(here.latitude, here.longitude, destLat, destLng, d)
         val metres = d[0].roundToInt()
         val distanceText = if (metres >= 1000) {
-            "about ${String.format("%.1f", metres / 1000f)} kilometres"
+            "about ${String.format(Locale.US, "%.1f", metres / 1000f)} kilometres"
         } else {
             "$metres metres"
         }
@@ -706,7 +707,7 @@ class FootPilot(
                 lastRecalcAt = now
                 cb.navBuzz("Y", 2500)
                 cb.navStatus("Off route. Recalculating")
-                cb.navSay("You are off the route. Finding a new way.")
+                guide("You are off the route. Finding a new way.")
                 requestRoute(loc, true)
             }
             return
@@ -721,7 +722,7 @@ class FootPilot(
             lastStillReminderAt = now
             val metres = roundToTen(dist)
             cb.navBuzz(if (target.side < 0) "AL" else "AR", 700)
-            cb.navSay("Still here. Turn $side after $metres metres.")
+            guide("Still here. Turn $side after $metres metres.")
         }
 
         // The early warning, one short buzz on the side of the turn.
@@ -730,14 +731,14 @@ class FootPilot(
         ) {
             announcedApproach = true
             cb.navBuzz(if (target.side < 0) "AL" else "AR", 600)
-            cb.navSay("Turn $side in ${roundToTen(dist)} metres.")
+            guide("Turn $side in ${roundToTen(dist)} metres.")
         }
 
         // Getting close: say it once more, clearly, at about ten metres.
         if (target.side != 0 && dist < 16f && now - lastNearAt > 4000) {
             lastNearAt = now
             cb.navBuzz(if (target.side < 0) "AL" else "AR", 900)
-            cb.navSay("Turn $side in ${roundToTen(dist)} metres.")
+            guide("Turn $side in ${roundToTen(dist)} metres.")
         }
 
         // The turn itself.
@@ -745,13 +746,13 @@ class FootPilot(
             when {
                 target.side < 0 -> {
                     cb.navBuzz("L", 1600)
-                    cb.navSay("Turn left now.")
+                    guide("Turn left now.")
                 }
                 target.side > 0 -> {
                     cb.navBuzz("R", 1600)
-                    cb.navSay("Turn right now.")
+                    guide("Turn right now.")
                 }
-                else -> cb.navSay("Keep going straight.")
+                else -> guide("Keep going straight.")
             }
             stepIndex++
             announcedApproach = false
@@ -770,9 +771,19 @@ class FootPilot(
             val bucket = (remaining / 200) * 200
             if (bucket >= 200 && bucket != lastAnnouncedBucket) {
                 lastAnnouncedBucket = bucket
-                cb.navSay("About $bucket metres to go.")
+                guide("About $bucket metres to go.")
             }
         }
+    }
+
+    /**
+     * Turn-by-turn words, obeying the FootPilot "read turns aloud" switch.
+     *
+     * Warnings about a route that could not be loaded still use [cb.navSay]
+     * directly: a silent failure would leave a blind walker guessing.
+     */
+    private fun guide(text: String) {
+        if (prefs.getBool(Prefs.VOICE_NAV, true)) cb.navSay(text)
     }
 
     /** 38 m is said as "40 metres", 12 m as "10 metres": easier to hold on to. */
@@ -793,7 +804,7 @@ class FootPilot(
         stopLocationUpdates()
         cb.navStatus("You have arrived")
         cb.navBuzz("Z", 3000)
-        cb.navSay("You have reached your destination.")
+        guide("You have reached your destination.")
         // The walk is over: put the map back the way it was found, so it does
         // not keep turning with the phone while the wearer stands still.
         cb.navClear()

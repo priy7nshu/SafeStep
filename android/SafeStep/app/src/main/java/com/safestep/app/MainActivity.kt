@@ -86,6 +86,8 @@ class MainActivity : Activity() {
     private lateinit var destinationText: TextView
     private lateinit var liveAddressText: TextView
     private lateinit var geminiField: EditText
+    private lateinit var settingsGeminiKey: EditText
+    private lateinit var settingsGeminiStatus: TextView
     private lateinit var shortcutStatus: TextView
     private lateinit var voiceStatus: TextView
     private lateinit var listenToggleButton: Button
@@ -196,6 +198,8 @@ class MainActivity : Activity() {
         destinationText = findViewById(R.id.destinationText)
         liveAddressText = findViewById(R.id.liveAddressText)
         geminiField = findViewById(R.id.geminiField)
+        settingsGeminiKey = findViewById(R.id.settingsGeminiKey)
+        settingsGeminiStatus = findViewById(R.id.settingsGeminiStatus)
         shortcutStatus = findViewById(R.id.shortcutStatus)
         voiceStatus = findViewById(R.id.voiceStatus)
         listenToggleButton = findViewById(R.id.listenToggleButton)
@@ -237,6 +241,8 @@ class MainActivity : Activity() {
         pageSettings = findViewById(R.id.pageSettings)
 
         geminiField.setText(prefs.getString(Prefs.GEMINI_KEY, ""))
+        settingsGeminiKey.setText(prefs.getString(Prefs.GEMINI_KEY, ""))
+        updateGeminiStatus()
 
         // The ears. Listening starts when the screen is in front of the
         // wearer and stops when it is not, so the app never holds the
@@ -334,6 +340,7 @@ class MainActivity : Activity() {
             !micOpened -> "Microphone is off. Tap 🎤 Start to talk."
             else -> voiceStatus.text
         }
+        updateGeminiStatus()
         if (GlassesService.canRun(this)) GlassesService.start(this)
         attachCamera()
         updateShortcutStatus()
@@ -667,17 +674,48 @@ class MainActivity : Activity() {
     private fun saveKey(raw: String) {
         val key = raw.trim()
         prefs.setString(Prefs.GEMINI_KEY, key)
-        geminiField.setText(key)
-        cameraStatus.text = if (key.isBlank()) {
+        val hasKey = key.isNotBlank()
+        // A saved key with the brain switched off would do nothing. Saving a
+        // key turns AI control on; removing it turns the brain off so the app
+        // does not wait for an answer it can never get.
+        prefs.setBool(Prefs.GEMINI_CONTROL, hasKey)
+        loadingSwitches = true
+        setSwitch(R.id.swGeminiControl, hasKey)
+        loadingSwitches = false
+
+        if (::geminiField.isInitialized) geminiField.setText(key)
+        if (::settingsGeminiKey.isInitialized) settingsGeminiKey.setText(key)
+        updateGeminiStatus()
+        updateDock()
+
+        cameraStatus.text = if (!hasKey) {
             "Key removed. Vehicles and obstacles still work."
         } else {
             "Key saved. Traffic lights start within a minute."
         }
         Toast.makeText(
             this,
-            if (key.isBlank()) "Key removed" else "Key saved",
+            if (!hasKey) "Key removed" else "Key saved",
             Toast.LENGTH_SHORT
         ).show()
+    }
+
+    /**
+     * The one line under the key box on the Settings page, so the state is
+     * never a guess: no key, key saved with AI on, or key saved but AI off.
+     */
+    private fun updateGeminiStatus() {
+        if (!::settingsGeminiStatus.isInitialized) return
+        val hasKey = prefs.getString(Prefs.GEMINI_KEY, "").isNotBlank()
+        val on = prefs.getBool(Prefs.GEMINI_CONTROL, true)
+        settingsGeminiStatus.text = when {
+            !hasKey ->
+                "No brain key yet. The fixed commands still work without one."
+            on ->
+                "Brain key saved. AI is on and understands commands in your own words."
+            else ->
+                "Brain key saved, but AI control is off. Turn it on under Commands & AI."
+        }
     }
 
     /**
@@ -860,6 +898,28 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.setLangEn).setOnClickListener { chooseLanguage(I18n.EN) }
         findViewById<Button>(R.id.setLangHi).setOnClickListener { chooseLanguage(I18n.HI) }
         findViewById<Button>(R.id.setLangBn).setOnClickListener { chooseLanguage(I18n.BN) }
+
+        // The Gemini brain key lives at the top of Settings. A blind user can
+        // paste it with one button instead of typing a long string.
+        findViewById<Button>(R.id.settingsSaveGemini).setOnClickListener {
+            saveKey(settingsGeminiKey.text.toString())
+        }
+        findViewById<Button>(R.id.settingsPasteGemini).setOnClickListener {
+            val clip = getSystemService(CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+            val text = clip?.primaryClip?.takeIf { it.itemCount > 0 }
+                ?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
+            if (text.isBlank()) {
+                Toast.makeText(
+                    this,
+                    "Nothing to paste. Copy the Gemini key first.",
+                    Toast.LENGTH_LONG
+                ).show()
+            } else {
+                settingsGeminiKey.setText(text)
+                saveKey(text)
+            }
+        }
+        findViewById<Button>(R.id.settingsClearGemini).setOnClickListener { saveKey("") }
 
         // Big jump buttons: one tap takes the page to that group of settings.
         findViewById<Button>(R.id.settingsJumpManual).setOnClickListener {
@@ -1049,6 +1109,7 @@ class MainActivity : Activity() {
             }
             prefs.setBool(Prefs.GEMINI_CONTROL, checked)
             updateDock()
+            updateGeminiStatus()
             if (!checked) {
                 speakLoud("AI assistant off. Only the fixed commands work.")
                 return@setOnCheckedChangeListener
@@ -1761,6 +1822,9 @@ class MainActivity : Activity() {
         dockCamera.contentDescription =
             if (safeOn) "SafeStep is on. Tap to turn it off."
             else "SafeStep is off. Tap to turn it on."
+
+        // Keep the key status line honest everywhere the AI state can change.
+        updateGeminiStatus()
     }
 
     /**
@@ -2034,7 +2098,7 @@ class MainActivity : Activity() {
         if (key.isBlank()) {
             speak(
                 "Gemini control is on, but there is no Google key yet. " +
-                    "Ask a helper to add it in the camera page."
+                    "Add it at the top of Settings."
             )
             return
         }
@@ -2045,7 +2109,43 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * Important changes are only a question until the wearer says yes.
+     *
+     * Gemini can mishear a sentence, so anything that stops a warning, stops
+     * a walk, cancels a destination or starts one for the wrong place is
+     * confirmed out loud and in a dialog before it happens. Read-only
+     * questions and reversible UI changes run straight away.
+     */
     private fun runAiAction(action: String, place: String) {
+        val question = when (action) {
+            "safe_step_off" ->
+                "Turn SafeStep off? The glasses will stop warning you."
+            "camera_off" ->
+                "Turn the camera off? The road will not be watched."
+            "stop_walking" -> "Stop walking navigation?"
+            "cancel_destination" -> "Cancel the destination and stop walking?"
+            "ai_off" -> "Turn the AI assistant off? Only the fixed commands will work."
+            "start_walking" ->
+                prefs.getString(Prefs.DESTINATION, "").takeIf { it.isNotBlank() }
+                    ?.let { "Start walking to $it?" }
+            "navigate" -> place.takeIf { it.isNotBlank() }
+                ?.let { "Start walking to $it?" }
+            else -> null
+        }
+
+        if (question == null) {
+            performAiAction(action, place)
+            return
+        }
+        confirmThen(
+            question = question,
+            onYes = { performAiAction(action, place) },
+            onNo = { speakLoud("Cancelled. Nothing changed.") }
+        )
+    }
+
+    private fun performAiAction(action: String, place: String) {
         when (action) {
             "where_am_i" -> {
                 showPage(2)

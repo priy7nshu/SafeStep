@@ -18,6 +18,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
+import android.os.SystemClock
 import android.util.Log
 import java.util.UUID
 
@@ -278,7 +279,7 @@ class SafeStepBle(private val context: Context) {
         if (ready) return
         ready = true
         stale = false
-        lastContact = System.currentTimeMillis()
+        lastContact = SystemClock.elapsedRealtime()
         startWatch()
         post("Glasses ready.")
         listener?.onGlassesReady()
@@ -287,7 +288,9 @@ class SafeStepBle(private val context: Context) {
     private fun handleIncoming(value: ByteArray) {
         val text = String(value, Charsets.US_ASCII).trim()
         if (text.isEmpty()) return
-        lastContact = System.currentTimeMillis()
+        // Monotonic clock: a clock change or an NTP sync must not look like a
+        // lost glasses link.
+        lastContact = SystemClock.elapsedRealtime()
         if (stale) {
             stale = false
             post("Glasses responding again.")
@@ -313,10 +316,26 @@ class SafeStepBle(private val context: Context) {
         override fun run() {
             if (!watchRunning) return
             if (ready) {
-                val age = System.currentTimeMillis() - lastContact
+                val age = SystemClock.elapsedRealtime() - lastContact
                 if (age > HEARTBEAT_TIMEOUT_MS && !stale) {
                     stale = true
                     post("Glasses stopped responding.")
+                    // Forget the silent link, or nothing can ever reconnect:
+                    // the service only searches again while this link is not
+                    // "ready", and a scan is refused while a GATT client is
+                    // still held. Closing it here gives the next search a
+                    // chance instead of leaving the app talking to a dead
+                    // connection for the rest of the walk.
+                    ready = false
+                    caps = 0
+                    rxChar = null
+                    txChar = null
+                    val dead = gatt
+                    gatt = null
+                    runCatching {
+                        dead?.disconnect()
+                        dead?.close()
+                    }
                     listener?.onGlassesLost("Glasses stopped responding")
                 }
             }

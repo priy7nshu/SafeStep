@@ -655,19 +655,15 @@ class SafetyBrain(
             return
         }
 
-        // No pedestrian signal in the picture: only then does the car light
-        // speak — red for cars means the cars have stopped.
+        // No pedestrian signal in the picture: the car light may still be
+        // read, but it can only ever STOP. A red lamp for cars does not mean
+        // the person may cross — the pedestrian signal may be red, and the
+        // lamp may belong to another direction. Only a walking-person signal
+        // is ever allowed to say "cross".
         if (traffic != null && traffic.count >= LIGHT_VOTES_NEEDED &&
             traffic.confidence >= LIGHT_GO_CONFIDENCE
         ) {
-            when (traffic.colour) {
-                "red" -> if (!blocked) {
-                    goFor("car-red", "Green light. Cross.")
-                }
-
-                "yellow" -> stopFor("car-yellow", "Red light. Stop.")
-                "green" -> stopFor("car-green", "Red light. Stop.")
-            }
+            stopFor("car-${traffic.colour}", "Red light. Stop.")
             return
         }
 

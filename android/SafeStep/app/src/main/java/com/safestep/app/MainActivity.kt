@@ -2084,7 +2084,7 @@ class MainActivity : Activity() {
         confirmThen(
             if (on) "Should I turn the camera on?" else "Should I turn the camera off?",
             onYes = {
-                if (!on && checkSelfPermission(Manifest.permission.CAMERA) !=
+                if (on && checkSelfPermission(Manifest.permission.CAMERA) !=
                     PackageManager.PERMISSION_GRANTED
                 ) {
                     requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
@@ -2755,8 +2755,11 @@ class MainActivity : Activity() {
                 updateCameraStatus(prefs.getBool(Prefs.CAMERA_ON, true))
                 requestMapLocation()
                 // The ears come back on their own once the microphone is
-                // allowed.
-                if (prefs.getBool(Prefs.VOICE_COMMANDS, true)) voiceCommands?.start()
+                // allowed — but only if the wearer already asked for them.
+                // Merely granting the permission must not open the microphone.
+                if (micOpened && prefs.getBool(Prefs.VOICE_COMMANDS, true)) {
+                    voiceCommands?.start()
+                }
             }
 
             REQ_CAMERA -> {
@@ -2766,6 +2769,11 @@ class MainActivity : Activity() {
             }
 
             REQ_MIC -> {
+                // The wearer tapped the microphone, so the ears may open now.
+                micOpened = true
+                prefs.setBool(Prefs.LISTEN_PAUSED, false)
+                updateListenButton()
+                updateDock()
                 if (prefs.getBool(Prefs.VOICE_COMMANDS, true)) voiceCommands?.start()
                 voiceCommands?.listenNow()
                 speak("Listening. Say, where am I.")

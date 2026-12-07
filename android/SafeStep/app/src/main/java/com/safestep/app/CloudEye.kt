@@ -321,6 +321,7 @@ class CloudEye(private val prefs: Prefs) {
                pedestrian, so never let it influence "walk".
 
             ped_confidence and vehicle_confidence: how sure you are, 0 to 1.
+            (The JSON fields are pedestrian_confidence and vehicle_confidence.)
             Calibrate honestly:
               0.90-1.00 only when the lamp is large, sharp, facing you and the
                         colour is unmistakable in this picture.

@@ -12,12 +12,9 @@ local.properties
 keystore.properties
 
 # Built app files
-*.apk
+# APKs are not ignored: the installable app people can put on a phone
+# without building anything lives in dist/.
 *.aab
-
-# The installable app people can put on a phone without building anything.
-# Everything else built by Gradle stays out of the repository.
-!dist/*.apk
 
 # OS / editor noise
 .DS_Store

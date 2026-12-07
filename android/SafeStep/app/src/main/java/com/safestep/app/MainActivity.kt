@@ -762,8 +762,8 @@ class MainActivity : Activity() {
      */
     private fun updateGeminiStatus() {
         if (!::settingsGeminiStatus.isInitialized) return
-        val hasKey = prefs.getString(Prefs.GEMINI_KEY, "").isNotBlank()
-        val on = prefs.getBool(Prefs.GEMINI_CONTROL, true)
+        val hasKey = geminiKey().isNotBlank()
+        val on = prefs.getBool(Prefs.GEMINI_CONTROL, false)
         settingsGeminiStatus.text = when {
             !hasKey ->
                 "No brain key yet. The fixed commands still work without one."
@@ -821,13 +821,21 @@ class MainActivity : Activity() {
         setSwitch(R.id.swNavDistance, prefs.getBool(Prefs.VOICE_DISTANCE, false))
         setSwitch(R.id.swNavTurnAhead, prefs.getBool(Prefs.NAV_TURN_AHEAD, true))
         setSwitch(R.id.swVoiceCommands, prefs.getBool(Prefs.VOICE_COMMANDS, true))
-        setSwitch(R.id.swGeminiControl, prefs.getBool(Prefs.GEMINI_CONTROL, true))
+        // The key is what switches AI on, and a fresh install has no key yet.
+        setSwitch(R.id.swGeminiControl, prefs.getBool(Prefs.GEMINI_CONTROL, false))
         loadingSwitches = false
         updateCameraStatus(prefs.getBool(Prefs.CAMERA_ON, true))
     }
 
     private fun setSwitch(id: Int, checked: Boolean) {
         findViewById<Switch>(id).isChecked = checked
+    }
+
+    /** Put a switch back where it was, without saving anything. */
+    private fun turnSwitchBack(id: Int, checked: Boolean) {
+        loadingSwitches = true
+        setSwitch(id, checked)
+        loadingSwitches = false
     }
 
     private fun wireButtons() {
@@ -1029,23 +1037,12 @@ class MainActivity : Activity() {
         // request ever leaves the phone.
         findViewById<Switch>(R.id.swGeminiControl).setOnCheckedChangeListener { _, checked ->
             if (loadingSwitches) return@setOnCheckedChangeListener
-            if (checked == prefs.getBool(Prefs.GEMINI_CONTROL, true)) {
+            if (checked == prefs.getBool(Prefs.GEMINI_CONTROL, false)) {
                 return@setOnCheckedChangeListener
             }
-            prefs.setBool(Prefs.GEMINI_CONTROL, checked)
-            updateDock()
-            updateGeminiStatus()
-            if (!checked) {
-                speakLoud("AI assistant off. Only the fixed commands work.")
-                return@setOnCheckedChangeListener
-            }
-            speakLoud("AI assistant on. Say a command in your own words.")
-            if (prefs.getString(Prefs.GEMINI_KEY, "").isBlank()) {
-                speakLoud(
-                    "Gemini control is on, but there is no Google key yet. " +
-                        "Add it at the top of Settings."
-                )
-            }
+            // The switch is only a question until both answers are yes.
+            turnSwitchBack(R.id.swGeminiControl, !checked)
+            if (checked) askAiOn() else askAiOff()
         }
     }
 
@@ -1565,6 +1562,33 @@ class MainActivity : Activity() {
     }
 
     /**
+     * Two questions in a row, spoken and on screen.
+     *
+     * Used for the changes that are hard to notice afterwards: silencing the
+     * assistant, or switching off the eye that watches the road. Nothing
+     * happens unless both answers are yes.
+     */
+    private fun confirmTwice(
+        first: String,
+        second: String,
+        onYes: () -> Unit,
+        onNo: () -> Unit
+    ) {
+        confirmThen(
+            question = first,
+            onYes = {
+                // The second window waits for the first answer to be heard, so
+                // the two questions are never read over each other.
+                main.postDelayed({
+                    if (isFinishing || isDestroyed) return@postDelayed
+                    confirmThen(question = second, onYes = onYes, onNo = onNo)
+                }, 700L)
+            },
+            onNo = onNo
+        )
+    }
+
+    /**
      * The question on screen as well as in the ear.
      *
      * A sighted helper can tap while a blind wearer says "yes": both answers
@@ -1803,17 +1827,61 @@ class MainActivity : Activity() {
         }, 12_000L)
     }
 
-    /** One tap on the dock's AI button: full-sentence understanding on or off. */
+    /** One tap on the dock's AI button. */
     private fun toggleAi() {
-        val on = !prefs.getBool(Prefs.GEMINI_CONTROL, true)
+        if (aiEnabled()) {
+            askAiOff()
+            return
+        }
+        askAiOn()
+    }
+
+    private fun geminiKey(): String = prefs.getString(Prefs.GEMINI_KEY, "").trim()
+
+    /**
+     * The assistant is only really on when there is a key to talk to.
+     * Without one the old default sent every unknown sentence to a request
+     * that could never succeed, and answered with a complaint about the key.
+     */
+    private fun aiEnabled(): Boolean =
+        prefs.getBool(Prefs.GEMINI_CONTROL, false) && geminiKey().isNotBlank()
+
+    /** The one place that saves the AI switch, so every route agrees. */
+    private fun setAi(on: Boolean, quiet: Boolean = false) {
         prefs.setBool(Prefs.GEMINI_CONTROL, on)
-        loadingSwitches = true
-        setSwitch(R.id.swGeminiControl, on)
-        loadingSwitches = false
+        turnSwitchBack(R.id.swGeminiControl, on)
         updateDock()
+        updateGeminiStatus()
+        if (quiet) return
         speakLoud(
-            if (on) "AI assistant on. Say anything in your own words."
-            else "AI assistant off. The fixed commands still work."
+            if (on) "AI assistant on. Say a command in your own words."
+            else "AI assistant off. Only the fixed commands work."
+        )
+    }
+
+    /** AI on is a privacy change: what is said may be sent to Google. */
+    private fun askAiOn() {
+        if (geminiKey().isBlank()) {
+            speakLoud(
+                "There is no Google key yet. Add it at the top of Settings, " +
+                    "then turn the AI assistant on."
+            )
+            return
+        }
+        confirmTwice(
+            first = "Turn the AI assistant on?",
+            second = "Are you sure? Sentences it does not know may be sent to Google.",
+            onYes = { setAi(true) },
+            onNo = { speakLoud("AI assistant stays off. The fixed commands still work.") }
+        )
+    }
+
+    private fun askAiOff() {
+        confirmTwice(
+            first = "Turn the AI assistant off?",
+            second = "Are you sure? Only the fixed commands will work.",
+            onYes = { setAi(false) },
+            onNo = { speakLoud("The AI assistant stays on.") }
         )
     }
 
@@ -1830,7 +1898,7 @@ class MainActivity : Activity() {
     /** The dock always shows the state it is in, in big words. */
     private fun updateDock() {
         if (!::dockListen.isInitialized) return
-        val ai = prefs.getBool(Prefs.GEMINI_CONTROL, true)
+        val ai = aiEnabled()
         dockListen.text = I18n.t(if (ai) "🤖\nAI on" else "🤖\nAI off")
         dockListen.setBackgroundResource(
             if (ai) R.drawable.bg_connect else R.drawable.bg_btn_soft
@@ -2060,23 +2128,13 @@ class MainActivity : Activity() {
 
             has("ai", "on") || has("assistant", "on") ||
                 has("understand", "on") || has("ai", "enable") -> {
-                prefs.setBool(Prefs.GEMINI_CONTROL, true)
-                loadingSwitches = true
-                setSwitch(R.id.swGeminiControl, true)
-                loadingSwitches = false
-                updateDock()
-                speakLoud("AI assistant on.")
+                askAiOn()
                 return true
             }
 
             has("ai", "off") || has("assistant", "off") ||
                 has("understand", "off") || has("ai", "disable") -> {
-                prefs.setBool(Prefs.GEMINI_CONTROL, false)
-                loadingSwitches = true
-                setSwitch(R.id.swGeminiControl, false)
-                loadingSwitches = false
-                updateDock()
-                speakLoud("AI assistant off. The fixed commands still work.")
+                askAiOff()
                 return true
             }
 
@@ -2133,7 +2191,7 @@ class MainActivity : Activity() {
         // Nothing local matched. With Gemini control on, the AI maps the very
         // same sentence onto the very same actions; with it off, an unknown
         // sentence is simply not a command.
-        if (prefs.getBool(Prefs.GEMINI_CONTROL, true)) {
+        if (aiEnabled()) {
             askGemini(said)
             return true
         }
@@ -2145,7 +2203,7 @@ class MainActivity : Activity() {
      * app already has. The AI can mishear, but it can never do anything new.
      */
     private fun askGemini(spoken: String) {
-        val key = prefs.getString(Prefs.GEMINI_KEY, "").trim()
+        val key = geminiKey()
         if (key.isBlank()) {
             speak(
                 "Gemini control is on, but there is no Google key yet. " +
@@ -2269,22 +2327,14 @@ class MainActivity : Activity() {
             }
 
             "ai_on" -> {
-                prefs.setBool(Prefs.GEMINI_CONTROL, true)
-                loadingSwitches = true
-                setSwitch(R.id.swGeminiControl, true)
-                loadingSwitches = false
-                updateDock()
-                speakLoud("AI assistant on.")
+                if (geminiKey().isBlank()) {
+                    speakLoud("There is no Google key yet. Add it at the top of Settings.")
+                } else {
+                    setAi(true)
+                }
             }
 
-            "ai_off" -> {
-                prefs.setBool(Prefs.GEMINI_CONTROL, false)
-                loadingSwitches = true
-                setSwitch(R.id.swGeminiControl, false)
-                loadingSwitches = false
-                updateDock()
-                speakLoud("AI assistant off. The fixed commands still work.")
-            }
+            "ai_off" -> setAi(false)
 
             "open_settings" -> {
                 showPage(3)
@@ -2362,25 +2412,35 @@ class MainActivity : Activity() {
      */
     private fun askCamera(on: Boolean) {
         val now = prefs.getBool(Prefs.CAMERA_ON, true)
-        loadingSwitches = true
-        setSwitch(R.id.swCameraOn, now)
-        loadingSwitches = false
+        turnSwitchBack(R.id.swCameraOn, now)
 
-        confirmThen(
-            if (on) "Should I turn the camera on?" else "Should I turn the camera off?",
-            onYes = {
-                if (on && checkSelfPermission(Manifest.permission.CAMERA) !=
-                    PackageManager.PERMISSION_GRANTED
-                ) {
-                    requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
-                } else {
-                    applyCameraSwitch(on)
-                    speakLoud(if (on) "Camera on." else "Camera off.")
-                }
-            },
-            onNo = {
-                speakLoud(if (on) "The camera stays off." else "The camera stays on.")
+        val onYes = {
+            if (on && checkSelfPermission(Manifest.permission.CAMERA) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
+            } else {
+                applyCameraSwitch(on)
+                speakLoud(if (on) "Camera on." else "Camera off.")
             }
+        }
+
+        if (on) {
+            confirmThen(
+                "Should I turn the camera on?",
+                onYes = onYes,
+                onNo = { speakLoud("The camera stays off.") }
+            )
+            return
+        }
+
+        // Turning the eye off is the dangerous direction, so it takes two
+        // answers before the road stops being watched.
+        confirmTwice(
+            first = "Should I turn the camera off?",
+            second = "Are you sure? The road will not be watched.",
+            onYes = onYes,
+            onNo = { speakLoud("The camera stays on.") }
         )
     }
 

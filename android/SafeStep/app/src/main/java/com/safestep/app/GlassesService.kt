@@ -114,6 +114,9 @@ class GlassesService : Service(), SafeStepBle.Listener {
     private lateinit var ble: SafeStepBle
     private lateinit var footPilot: FootPilot
 
+    /** The compass, awake only while a walk is running. */
+    private var navCompass: Compass? = null
+
     /** The screen attaches to these to show status. */
     var statusListener: ((String) -> Unit)? = null
     var connectedListener: ((Boolean) -> Unit)? = null
@@ -186,6 +189,7 @@ class GlassesService : Service(), SafeStepBle.Listener {
         reconnectRunning = false
         runCatching { unregisterReceiver(batteryReceiver) }
         stopShakeWatch()
+        stopNavCompass()
         footPilot.stop()
         ble.shutdown()
         voice.shutdown()
@@ -280,6 +284,7 @@ class GlassesService : Service(), SafeStepBle.Listener {
     fun disconnectGlasses() {
         wantConnection = false
         reconnectRunning = false
+        stopNavCompass()
         footPilot.stop()
         sessionActive = false
         ble.disconnect()
@@ -340,16 +345,37 @@ class GlassesService : Service(), SafeStepBle.Listener {
     fun searchDestination(text: String, startAfter: Boolean = false) =
         footPilot.searchDestination(text, startAfter)
 
-    fun startNavigation() = footPilot.start()
+    fun startNavigation() {
+        footPilot.start()
+        // The compass tells FootPilot which way the phone is really facing, so
+        // the spoken turn matches the pointer turning on the map.
+        if (footPilot.isNavigating()) startNavCompass()
+    }
+
+    private fun startNavCompass() {
+        if (navCompass != null) return
+        val c = Compass(this) { degrees -> footPilot.setHeading(degrees) }
+        navCompass = c
+        c.start()
+    }
+
+    private fun stopNavCompass() {
+        navCompass?.stop()
+        navCompass = null
+    }
 
     /** True once a walk really started (a destination and a GPS fix exist). */
     fun isNavigating(): Boolean = footPilot.isNavigating()
 
-    fun stopNavigation() = footPilot.stop()
+    fun stopNavigation() {
+        footPilot.stop()
+        stopNavCompass()
+    }
 
     /** The app was turned off: stop the walk and go quiet, but keep the shake
      *  and volume wake paths alive. */
     fun enterSleep() {
+        stopNavCompass()
         footPilot.stop()
         voice.stop()
         setStatus("SafeStep is asleep. Shake four times or press both volume keys to wake it.")
@@ -483,6 +509,11 @@ class GlassesService : Service(), SafeStepBle.Listener {
 
         override fun navClear() {
             main.post { routeListener?.invoke("") }
+        }
+
+        override fun navFinished() {
+            // Arrived: the compass was only needed while the walk was on.
+            main.post { stopNavCompass() }
         }
     }
 

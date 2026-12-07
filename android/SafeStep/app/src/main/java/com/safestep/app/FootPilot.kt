@@ -418,6 +418,7 @@ class FootPilot(
                     awaitingWhere = false
                     cb.navStatus("No GPS yet. Go outside and try again")
                     cb.navSayNow("I cannot find your location yet. Go outside and try again.")
+                    if (!navigating) stopLocationUpdates()
                 }
             }, 15000L)
             return
@@ -428,6 +429,8 @@ class FootPilot(
     private fun reportWhere(loc: Location) {
         awaitingWhere = false
         lastFix = loc
+        // A single "where am I" must not leave the GPS awake for ever.
+        if (!navigating) stopLocationUpdates()
         val lat = loc.latitude
         val lng = loc.longitude
         cb.navPoint(lat, lng, "You are here")
@@ -836,9 +839,12 @@ class FootPilot(
         val facing = headingDeg
             ?: if (loc.hasBearing() && loc.speed > 0.6f) loc.bearing else null
         val moving = now - lastMoveAt < 6000L
-        if (facing != null && moving && dist > 15f) {
+        if (facing != null && moving) {
             val diff = wrap180(routeBearing[0] - facing)
-            if (abs(diff) > 55f && now - lastHeadingHintAt > 15000L) {
+            // Only near a corner: far away the bearing to the turn point is
+            // not the direction of the road, and a bend would be mistaken
+            // for a turn.
+            if (dist in 15f..120f && abs(diff) > 55f && now - lastHeadingHintAt > 15000L) {
                 lastHeadingHintAt = now
                 cb.navBuzz(if (diff > 0) "AR" else "AL", 500)
                 guide(
@@ -855,8 +861,11 @@ class FootPilot(
 
         // Walked past the corner without turning: a GPS jump can skip the
         // "turn now" distance, and then the old code asked for the same turn
-        // for ever. Move on to the next instruction instead.
-        if (lastDistToStep in 0f..14f && dist > 30f && moving) {
+        // for ever. Only when the turn point is genuinely behind the wearer,
+        // so one bad fix cannot skip a real instruction.
+        val turnBehind = facing != null &&
+            abs(wrap180(routeBearing[0] - facing)) > 110f
+        if (lastDistToStep in 0f..14f && dist > 30f && moving && turnBehind) {
             stepIndex++
             lastDistToStep = -1f
             announcedApproach = false

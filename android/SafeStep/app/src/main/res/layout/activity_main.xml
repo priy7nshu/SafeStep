@@ -116,7 +116,8 @@
                     android:paddingEnd="22dp"
                     android:paddingBottom="26dp">
 
-                    <!-- The whole system, in one slide -->
+                    <!-- The whole system at a glance. The switch that
+                         changes it lives in Settings > SafeStep settings. -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -127,7 +128,7 @@
                         android:orientation="horizontal"
                         android:paddingStart="20dp"
                         android:paddingTop="16dp"
-                        android:paddingEnd="14dp"
+                        android:paddingEnd="20dp"
                         android:paddingBottom="16dp">
 
                         <LinearLayout
@@ -158,20 +159,10 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="3dp"
-                                android:text="Slide off for silence, anywhere, at once."
+                                android:text="Change it from Settings, the SafeStep dock button, or by voice."
                                 android:textColor="#DDF7FCF2"
                                 android:textSize="13sp" />
                         </LinearLayout>
-
-                        <Switch
-                            android:id="@+id/swSafeStepOn"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="10dp"
-                            android:contentDescription="SafeStep on or off"
-                            android:minHeight="48dp"
-                            android:thumbTint="#FFFFFFFF"
-                            android:trackTint="#9937A052" />
                     </LinearLayout>
 
                     <!-- Connect card -->
@@ -429,154 +420,6 @@
                         android:textSize="15sp"
                         android:textStyle="bold" />
 
-                    <!-- Voice card -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="14dp"
-                        android:background="@drawable/bg_card"
-                        android:orientation="vertical"
-                        android:paddingStart="18dp"
-                        android:paddingTop="8dp"
-                        android:paddingEnd="18dp"
-                        android:paddingBottom="8dp">
-
-                        <Switch
-                            android:id="@+id/swVoiceMaster"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:minHeight="62dp"
-                            android:text="Talk to me (voice)"
-                            android:textColor="#FF182A1E"
-                            android:textSize="16sp"
-                            android:thumbTint="#FF2F7D4F"
-                            android:trackTint="#662F7D4F" />
-
-                        <View
-                            android:layout_width="match_parent"
-                            android:layout_height="1dp"
-                            android:background="#14203A28" />
-
-                        <Switch
-                            android:id="@+id/swSafetyVib"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:minHeight="62dp"
-                            android:text="Buzz my glasses"
-                            android:textColor="#FF182A1E"
-                            android:textSize="16sp"
-                            android:thumbTint="#FF2F7D4F"
-                            android:trackTint="#662F7D4F" />
-
-                        <View
-                            android:layout_width="match_parent"
-                            android:layout_height="1dp"
-                            android:background="#14203A28" />
-
-                        <Switch
-                            android:id="@+id/swSafetyVoice"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:minHeight="62dp"
-                            android:text="Voice warnings for danger"
-                            android:textColor="#FF182A1E"
-                            android:textSize="16sp"
-                            android:thumbTint="#FF2F7D4F"
-                            android:trackTint="#662F7D4F" />
-
-                        <View
-                            android:layout_width="match_parent"
-                            android:layout_height="1dp"
-                            android:background="#14203A28" />
-
-                        <Switch
-                            android:id="@+id/swVoiceBattery"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:minHeight="62dp"
-                            android:text="Phone battery warning"
-                            android:textColor="#FF182A1E"
-                            android:textSize="16sp"
-                            android:thumbTint="#FF2F7D4F"
-                            android:trackTint="#662F7D4F" />
-                    </LinearLayout>
-
-                    <!-- Opening shortcuts -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="14dp"
-                        android:background="@drawable/bg_card"
-                        android:orientation="vertical"
-                        android:paddingStart="18dp"
-                        android:paddingTop="14dp"
-                        android:paddingEnd="18dp"
-                        android:paddingBottom="16dp">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="OPEN WITHOUT LOOKING"
-                            android:textColor="#FF2F7D4F"
-                            android:textSize="12sp"
-                            android:textStyle="bold" />
-
-                        <Switch
-                            android:id="@+id/swTriggerVolume"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:minHeight="58dp"
-                            android:text="Volume Up + Volume Down"
-                            android:textColor="#FF182A1E"
-                            android:textSize="15sp"
-                            android:thumbTint="#FF2F7D4F"
-                            android:trackTint="#662F7D4F" />
-
-                        <Switch
-                            android:id="@+id/swTriggerShake"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:minHeight="58dp"
-                            android:text="Shake the phone four times"
-                            android:textColor="#FF182A1E"
-                            android:textSize="15sp"
-                            android:thumbTint="#FF2F7D4F"
-                            android:trackTint="#662F7D4F" />
-
-                        <Switch
-                            android:id="@+id/swVoiceCommands"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:minHeight="58dp"
-                            android:text="Listen for my commands"
-                            android:textColor="#FF182A1E"
-                            android:textSize="15sp"
-                            android:thumbTint="#FF2F7D4F"
-                            android:trackTint="#662F7D4F" />
-
-                        <TextView
-                            android:id="@+id/shortcutStatus"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
-                            android:text="Not active yet. Tap the button below, then turn SafeStep on in the list."
-                            android:textColor="#FF55685B"
-                            android:textSize="13sp" />
-
-                        <Button
-                            android:id="@+id/accessibilityButton"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:background="@drawable/bg_btn_ghost"
-                            android:minHeight="54dp"
-                            android:text="Open Accessibility settings"
-                            android:textAllCaps="false"
-                            android:textColor="#FF20583A"
-                            android:textSize="14sp" />
-                    </LinearLayout>
-
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -617,7 +460,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="What the camera sees right now. It keeps watching when the screen is off."
+                        android:text="What the camera sees right now. It keeps watching when the screen is off. Its switches are in Settings."
                         android:textColor="#FF55685B"
                         android:textSize="15sp" />
 
@@ -645,7 +488,7 @@
                             android:layout_height="match_parent"
                             android:gravity="center"
                             android:padding="24dp"
-                            android:text="📷\n\nCamera is paused.\nTurn it on below."
+                            android:text="📷&#10;&#10;Camera is paused.&#10;Turn it on in Settings."
                             android:textColor="#FF95A798"
                             android:textSize="16sp" />
 
@@ -731,174 +574,6 @@
                         android:textColor="#FF182A1E"
                         android:textSize="15sp" />
 
-                    <!-- Camera switch -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:background="@drawable/bg_card"
-                        android:orientation="vertical"
-                        android:paddingStart="18dp"
-                        android:paddingEnd="18dp"
-                        android:paddingBottom="8dp">
-
-                        <Switch
-                            android:id="@+id/swCameraOn"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:minHeight="64dp"
-                            android:text="Watch the road"
-                            android:textColor="#FF182A1E"
-                            android:textSize="16sp"
-                            android:thumbTint="#FF2F7D4F"
-                            android:trackTint="#662F7D4F" />
-
-                        <Switch
-                            android:id="@+id/swDictate"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:minHeight="64dp"
-                            android:text="Say what the camera sees (with direction)"
-                            android:textColor="#FF182A1E"
-                            android:textSize="16sp"
-                            android:thumbTint="#FF2F7D4F"
-                            android:trackTint="#662F7D4F" />
-
-                        <Switch
-                            android:id="@+id/swCloudEye"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:minHeight="64dp"
-                            android:text="Traffic lights and walls (uses internet)"
-                            android:textColor="#FF182A1E"
-                            android:textSize="16sp"
-                            android:thumbTint="#FF2F7D4F"
-                            android:trackTint="#662F7D4F" />
-
-                        <Switch
-                            android:id="@+id/swTorch"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:minHeight="64dp"
-                            android:text="Flashlight (for dark streets)"
-                            android:textColor="#FF182A1E"
-                            android:textSize="16sp"
-                            android:thumbTint="#FF2F7D4F"
-                            android:trackTint="#662F7D4F" />
-
-                        <!-- Comes on by itself in a dark street or at night. -->
-                        <Switch
-                            android:id="@+id/swTorchAuto"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:minHeight="64dp"
-                            android:text="Flashlight by itself in the dark"
-                            android:textColor="#FF182A1E"
-                            android:textSize="16sp"
-                            android:thumbTint="#FF2F7D4F"
-                            android:trackTint="#662F7D4F" />
-
-                        <!-- Off by default. When on, a sentence the built-in
-                             phrases did not expect is understood by Gemini. -->
-                        <Switch
-                            android:id="@+id/swGeminiControl"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:minHeight="64dp"
-                            android:text="Let Gemini understand my commands"
-                            android:textColor="#FF182A1E"
-                            android:textSize="16sp"
-                            android:thumbTint="#FF2F7D4F"
-                            android:trackTint="#662F7D4F" />
-
-                        <Switch
-                            android:id="@+id/swSmartLearn"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:minHeight="64dp"
-                            android:text="Learn as I walk (sharper every day)"
-                            android:textColor="#FF182A1E"
-                            android:textSize="16sp"
-                            android:thumbTint="#FF2F7D4F"
-                            android:trackTint="#662F7D4F" />
-                    </LinearLayout>
-
-                    <!-- One voice switch for each kind of warning -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:background="@drawable/bg_card"
-                        android:orientation="vertical"
-                        android:paddingStart="18dp"
-                        android:paddingTop="14dp"
-                        android:paddingEnd="18dp"
-                        android:paddingBottom="10dp">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="WHAT SHOULD SPEAK"
-                            android:textColor="#FF2F7D4F"
-                            android:textSize="12sp"
-                            android:textStyle="bold" />
-
-                        <Switch
-                            android:id="@+id/swVoiceVehicle"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:minHeight="54dp"
-                            android:text="Vehicles"
-                            android:textColor="#FF182A1E"
-                            android:textSize="15sp"
-                            android:thumbTint="#FF2F7D4F"
-                            android:trackTint="#662F7D4F" />
-
-                        <Switch
-                            android:id="@+id/swVoicePerson"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:minHeight="54dp"
-                            android:text="People"
-                            android:textColor="#FF182A1E"
-                            android:textSize="15sp"
-                            android:thumbTint="#FF2F7D4F"
-                            android:trackTint="#662F7D4F" />
-
-                        <Switch
-                            android:id="@+id/swVoiceAnimal"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:minHeight="54dp"
-                            android:text="Animals"
-                            android:textColor="#FF182A1E"
-                            android:textSize="15sp"
-                            android:thumbTint="#FF2F7D4F"
-                            android:trackTint="#662F7D4F" />
-
-                        <Switch
-                            android:id="@+id/swVoiceObstacle"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:minHeight="54dp"
-                            android:text="Walls, steps and potholes"
-                            android:textColor="#FF182A1E"
-                            android:textSize="15sp"
-                            android:thumbTint="#FF2F7D4F"
-                            android:trackTint="#662F7D4F" />
-
-                        <Switch
-                            android:id="@+id/swVoiceLight"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:minHeight="54dp"
-                            android:text="Traffic lights"
-                            android:textColor="#FF182A1E"
-                            android:textSize="15sp"
-                            android:thumbTint="#FF2F7D4F"
-                            android:trackTint="#662F7D4F" />
-                    </LinearLayout>
-
                     <!-- A helper's job, not the wearer's: hidden by default -->
                     <Button
                         android:id="@+id/advancedButton"
@@ -935,7 +610,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Vehicles, people, animals and walls already work by themselves, with no key, no account and no internet.\n\nOnly reading traffic-light colours needs a free Google key, and that is a helper's job, not the wearer's. Leave it empty and everything else keeps working."
+                            android:text="Vehicles, people, animals and walls already work by themselves, with no key, no account and no internet.&#10;&#10;Only reading traffic-light colours needs a free Google key, and that is a helper's job, not the wearer's. Leave it empty and everything else keeps working."
                             android:textColor="#FF283A2D"
                             android:textSize="13sp" />
 
@@ -1046,12 +721,14 @@
                     </FrameLayout>
 
                     <TextView
+                        android:id="@+id/liveAddressText"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="Tap anywhere on the map to drop your pin."
-                        android:textColor="#FF77897A"
-                        android:textSize="12sp" />
+                        android:text="📍  Finding your live location…"
+                        android:textColor="#FF20583A"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
 
                     <!-- The map, as big as the phone will make it. -->
                     <Button
@@ -1132,6 +809,308 @@
                             android:textSize="15sp" />
                     </LinearLayout>
 
+                    <Button
+                        android:id="@+id/whereAmIButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_btn_ghost"
+                        android:minHeight="60dp"
+                        android:text="Where am I?"
+                        android:textAllCaps="false"
+                        android:textColor="#FF20583A"
+                        android:textSize="16sp" />
+                </LinearLayout>
+            </ScrollView>
+
+            <!-- SETTINGS PAGE -->
+            <ScrollView
+                android:id="@+id/pageSettings"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:fillViewport="true"
+                android:scrollbars="none"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="22dp"
+                    android:paddingTop="18dp"
+                    android:paddingEnd="22dp"
+                    android:paddingBottom="26dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Settings"
+                        android:textColor="#FF182A1E"
+                        android:textSize="28sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Every switch in the app, in one place. All of it works by voice too."
+                        android:textColor="#FF55685B"
+                        android:textSize="15sp" />
+
+                    <!-- ============ MANUAL ============ -->
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="18dp"
+                        android:text="MANUAL SETTINGS"
+                        android:textColor="#FF2F7D4F"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:background="@drawable/bg_card"
+                        android:orientation="vertical"
+                        android:paddingStart="18dp"
+                        android:paddingTop="8dp"
+                        android:paddingEnd="18dp"
+                        android:paddingBottom="8dp">
+
+                        <Switch
+                            android:id="@+id/swVoiceMaster"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="62dp"
+                            android:text="Talk to me (voice)"
+                            android:textColor="#FF182A1E"
+                            android:textSize="16sp"
+                            android:thumbTint="#FF2F7D4F"
+                            android:trackTint="#662F7D4F" />
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:background="#14203A28" />
+
+                        <Switch
+                            android:id="@+id/swSafetyVib"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="62dp"
+                            android:text="Buzz my glasses"
+                            android:textColor="#FF182A1E"
+                            android:textSize="16sp"
+                            android:thumbTint="#FF2F7D4F"
+                            android:trackTint="#662F7D4F" />
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:background="#14203A28" />
+
+                        <Switch
+                            android:id="@+id/swSafetyVoice"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="62dp"
+                            android:text="Voice warnings for danger"
+                            android:textColor="#FF182A1E"
+                            android:textSize="16sp"
+                            android:thumbTint="#FF2F7D4F"
+                            android:trackTint="#662F7D4F" />
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:background="#14203A28" />
+
+                        <Switch
+                            android:id="@+id/swVoiceBattery"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="62dp"
+                            android:text="Phone battery warning"
+                            android:textColor="#FF182A1E"
+                            android:textSize="16sp"
+                            android:thumbTint="#FF2F7D4F"
+                            android:trackTint="#662F7D4F" />
+                    </LinearLayout>
+
+                    <!-- Opening shortcuts -->
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:text="OPEN WITHOUT LOOKING"
+                        android:textColor="#FF2F7D4F"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:background="@drawable/bg_card"
+                        android:orientation="vertical"
+                        android:paddingStart="18dp"
+                        android:paddingTop="6dp"
+                        android:paddingEnd="18dp"
+                        android:paddingBottom="16dp">
+
+                        <Switch
+                            android:id="@+id/swTriggerVolume"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="58dp"
+                            android:text="Volume Up + Volume Down"
+                            android:textColor="#FF182A1E"
+                            android:textSize="15sp"
+                            android:thumbTint="#FF2F7D4F"
+                            android:trackTint="#662F7D4F" />
+
+                        <Switch
+                            android:id="@+id/swTriggerShake"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="58dp"
+                            android:text="Shake the phone four times"
+                            android:textColor="#FF182A1E"
+                            android:textSize="15sp"
+                            android:thumbTint="#FF2F7D4F"
+                            android:trackTint="#662F7D4F" />
+
+                        <Switch
+                            android:id="@+id/swVoiceCommands"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="58dp"
+                            android:text="Listen for my commands"
+                            android:textColor="#FF182A1E"
+                            android:textSize="15sp"
+                            android:thumbTint="#FF2F7D4F"
+                            android:trackTint="#662F7D4F" />
+
+                        <TextView
+                            android:id="@+id/shortcutStatus"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:text="Not active yet. Tap the button below, then turn SafeStep on in the list."
+                            android:textColor="#FF55685B"
+                            android:textSize="13sp" />
+
+                        <Button
+                            android:id="@+id/accessibilityButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:background="@drawable/bg_btn_ghost"
+                            android:minHeight="54dp"
+                            android:text="Open Accessibility settings"
+                            android:textAllCaps="false"
+                            android:textColor="#FF20583A"
+                            android:textSize="14sp" />
+                    </LinearLayout>
+
+                    <!-- ============ SAFESTEP ============ -->
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="18dp"
+                        android:text="SAFESTEP SETTINGS"
+                        android:textColor="#FF2F7D4F"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:background="@drawable/bg_card"
+                        android:orientation="vertical"
+                        android:paddingStart="18dp"
+                        android:paddingTop="8dp"
+                        android:paddingEnd="18dp"
+                        android:paddingBottom="8dp">
+
+                        <Switch
+                            android:id="@+id/swSafeStepOn"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="64dp"
+                            android:text="SafeStep on (watching and buzzing)"
+                            android:textColor="#FF182A1E"
+                            android:textSize="16sp"
+                            android:textStyle="bold"
+                            android:thumbTint="#FF2F7D4F"
+                            android:trackTint="#662F7D4F" />
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:background="#14203A28" />
+
+                        <Switch
+                            android:id="@+id/swCameraOn"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="64dp"
+                            android:text="Watch the road"
+                            android:textColor="#FF182A1E"
+                            android:textSize="16sp"
+                            android:thumbTint="#FF2F7D4F"
+                            android:trackTint="#662F7D4F" />
+
+                        <Switch
+                            android:id="@+id/swDictate"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="64dp"
+                            android:text="Say what the camera sees (with direction)"
+                            android:textColor="#FF182A1E"
+                            android:textSize="16sp"
+                            android:thumbTint="#FF2F7D4F"
+                            android:trackTint="#662F7D4F" />
+
+                        <Switch
+                            android:id="@+id/swCloudEye"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="64dp"
+                            android:text="Traffic lights and walls (uses internet)"
+                            android:textColor="#FF182A1E"
+                            android:textSize="16sp"
+                            android:thumbTint="#FF2F7D4F"
+                            android:trackTint="#662F7D4F" />
+
+                        <!-- Off by default. When on, a sentence the built-in
+                             phrases did not expect is understood by Gemini. -->
+                        <Switch
+                            android:id="@+id/swGeminiControl"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="64dp"
+                            android:text="Let Gemini understand my commands"
+                            android:textColor="#FF182A1E"
+                            android:textSize="16sp"
+                            android:thumbTint="#FF2F7D4F"
+                            android:trackTint="#662F7D4F" />
+
+                        <Switch
+                            android:id="@+id/swSmartLearn"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="64dp"
+                            android:text="Learn as I walk (sharper every day)"
+                            android:textColor="#FF182A1E"
+                            android:textSize="16sp"
+                            android:thumbTint="#FF2F7D4F"
+                            android:trackTint="#662F7D4F" />
+                    </LinearLayout>
+
+                    <!-- One voice switch for each kind of warning -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -1139,6 +1118,92 @@
                         android:background="@drawable/bg_card"
                         android:orientation="vertical"
                         android:paddingStart="18dp"
+                        android:paddingTop="14dp"
+                        android:paddingEnd="18dp"
+                        android:paddingBottom="10dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="WHAT SHOULD SPEAK"
+                            android:textColor="#FF2F7D4F"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <Switch
+                            android:id="@+id/swVoiceVehicle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="54dp"
+                            android:text="Vehicles"
+                            android:textColor="#FF182A1E"
+                            android:textSize="15sp"
+                            android:thumbTint="#FF2F7D4F"
+                            android:trackTint="#662F7D4F" />
+
+                        <Switch
+                            android:id="@+id/swVoicePerson"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="54dp"
+                            android:text="People"
+                            android:textColor="#FF182A1E"
+                            android:textSize="15sp"
+                            android:thumbTint="#FF2F7D4F"
+                            android:trackTint="#662F7D4F" />
+
+                        <Switch
+                            android:id="@+id/swVoiceAnimal"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="54dp"
+                            android:text="Animals"
+                            android:textColor="#FF182A1E"
+                            android:textSize="15sp"
+                            android:thumbTint="#FF2F7D4F"
+                            android:trackTint="#662F7D4F" />
+
+                        <Switch
+                            android:id="@+id/swVoiceObstacle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="54dp"
+                            android:text="Walls, steps and potholes"
+                            android:textColor="#FF182A1E"
+                            android:textSize="15sp"
+                            android:thumbTint="#FF2F7D4F"
+                            android:trackTint="#662F7D4F" />
+
+                        <Switch
+                            android:id="@+id/swVoiceLight"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="54dp"
+                            android:text="Traffic lights"
+                            android:textColor="#FF182A1E"
+                            android:textSize="15sp"
+                            android:thumbTint="#FF2F7D4F"
+                            android:trackTint="#662F7D4F" />
+                    </LinearLayout>
+
+                    <!-- ============ FOOTPILOT ============ -->
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="18dp"
+                        android:text="FOOTPILOT SETTINGS"
+                        android:textColor="#FF2F7D4F"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:background="@drawable/bg_card"
+                        android:orientation="vertical"
+                        android:paddingStart="18dp"
+                        android:paddingTop="8dp"
                         android:paddingEnd="18dp"
                         android:paddingBottom="8dp">
 
@@ -1168,19 +1233,31 @@
                             android:textSize="16sp"
                             android:thumbTint="#FF2F7D4F"
                             android:trackTint="#662F7D4F" />
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:background="#14203A28" />
+
+                        <Switch
+                            android:id="@+id/swNavTurnAhead"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="62dp"
+                            android:text="Say the turn early (40 metres before)"
+                            android:textColor="#FF182A1E"
+                            android:textSize="16sp"
+                            android:thumbTint="#FF2F7D4F"
+                            android:trackTint="#662F7D4F" />
                     </LinearLayout>
 
-                    <Button
-                        android:id="@+id/whereAmIButton"
+                    <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:background="@drawable/bg_btn_ghost"
-                        android:minHeight="60dp"
-                        android:text="Where am I?"
-                        android:textAllCaps="false"
-                        android:textColor="#FF20583A"
-                        android:textSize="16sp" />
+                        android:layout_marginTop="16dp"
+                        android:text="@string/safety_note"
+                        android:textColor="#FF77897A"
+                        android:textSize="12sp" />
                 </LinearLayout>
             </ScrollView>
         </FrameLayout>
@@ -1213,26 +1290,27 @@
                     android:layout_margin="3dp"
                     android:layout_weight="1"
                     android:background="@drawable/bg_connect"
-                    android:contentDescription="Start or stop the microphone"
+                    android:contentDescription="Turn the AI assistant on or off"
                     android:minHeight="62dp"
-                    android:text="🎤&#10;Start"
+                    android:text="🤖&#10;AI on"
                     android:textAllCaps="false"
                     android:textColor="#FFFFFFFF"
                     android:textSize="13sp"
                     android:textStyle="bold" />
 
-                <!-- State, not a switch: the camera says whether it is on. -->
-                <TextView
+                <!-- Switches the whole SafeStep system, exactly like the
+                     switch in Settings. -->
+                <Button
                     android:id="@+id/dockCamera"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_margin="3dp"
                     android:layout_weight="1"
                     android:background="@drawable/bg_btn_soft"
-                    android:contentDescription="Camera is on"
-                    android:gravity="center"
+                    android:contentDescription="SafeStep is on"
                     android:minHeight="62dp"
-                    android:text="📷&#10;Camera on"
+                    android:text="🛡&#10;SafeStep on"
+                    android:textAllCaps="false"
                     android:textColor="#FF182A1E"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -1313,9 +1391,9 @@
             android:background="@drawable/bg_nav_bar"
             android:elevation="12dp"
             android:orientation="horizontal"
-            android:paddingStart="12dp"
+            android:paddingStart="8dp"
             android:paddingTop="8dp"
-            android:paddingEnd="12dp"
+            android:paddingEnd="8dp"
             android:paddingBottom="10dp">
 
             <LinearLayout
@@ -1361,7 +1439,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="📷"
+                    android:text="🛡"
                     android:textSize="20sp" />
 
                 <TextView
@@ -1387,7 +1465,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="🗺️"
+                    android:text="🧭"
                     android:textSize="20sp" />
 
                 <TextView
@@ -1397,18 +1475,41 @@
                     android:textColor="#FF55685B"
                     android:textSize="12sp" />
             </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/navSettings"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="⚙️"
+                    android:textSize="20sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Settings"
+                    android:textColor="#FF55685B"
+                    android:textSize="12sp" />
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 
-    <!-- =========================================================
-         The map, opened wide. The map picture itself is moved in here,
-         so it is never reloaded and the pin stays where it was put.
-         ========================================================= -->
+    <!-- ============ FULL SCREEN MAP ============ -->
     <LinearLayout
         android:id="@+id/mapFullOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#FFF4F9EF"
+        android:background="#FFEFF4E8"
         android:orientation="vertical"
         android:visibility="gone">
 
@@ -1422,56 +1523,35 @@
             android:id="@+id/mapFullExit"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
-            android:layout_marginTop="8dp"
-            android:layout_marginEnd="12dp"
-            android:layout_marginBottom="12dp"
-            android:background="@drawable/bg_btn_ghost"
-            android:contentDescription="Close the full screen map"
-            android:minHeight="62dp"
-            android:text="✕  EXIT FULL SCREEN"
-            android:textAllCaps="false"
-            android:textColor="#FF20583A"
+            android:layout_margin="12dp"
+            android:background="@drawable/bg_connect"
+            android:minHeight="60dp"
+            android:text="EXIT FULL SCREEN"
+            android:textColor="#FFFFFFFF"
             android:textSize="16sp"
             android:textStyle="bold" />
     </LinearLayout>
 
     <!-- =========================================================
-         First-open focus screen: everything behind is blurred and
-         only Connect can be pressed.
+         First open: everything is blurred and only Connect can be
+         pressed, so nothing has to be understood first.
          ========================================================= -->
     <LinearLayout
         android:id="@+id/focusOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#F5F7FBF1"
-        android:gravity="center_horizontal"
+        android:background="#F2EFF4E8"
+        android:gravity="center"
         android:orientation="vertical"
-        android:paddingStart="30dp"
-        android:paddingTop="40dp"
-        android:paddingEnd="30dp"
-        android:paddingBottom="30dp">
-
-        <!-- Flexible space above, so the Connect card sits in the middle. -->
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1" />
+        android:padding="28dp"
+        android:visibility="gone">
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="👋"
-            android:textSize="46sp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:gravity="center"
-            android:text="Welcome to SafeStep"
+            android:text="SafeStep"
             android:textColor="#FF182A1E"
-            android:textSize="28sp"
+            android:textSize="34sp"
             android:textStyle="bold" />
 
         <TextView
@@ -1479,70 +1559,53 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:gravity="center"
-            android:text="Put the glasses on, then tap the button. It stays quiet until they are connected."
-            android:textColor="#FF55604A"
-            android:textSize="15sp" />
+            android:text="One step first: your glasses."
+            android:textColor="#FF55685B"
+            android:textSize="16sp" />
 
-        <!-- The one thing to do, right in the middle of the screen. -->
-        <LinearLayout
+        <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="26dp"
+            android:layout_marginTop="24dp"
             android:background="@drawable/bg_card"
-            android:orientation="vertical"
-            android:padding="18dp">
+            android:gravity="center"
+            android:padding="18dp"
+            android:text="1. Switch the glasses on.&#10;2. Tap the big button.&#10;&#10;The motors buzz once when they are ready."
+            android:textColor="#FF283A2D"
+            android:textSize="15sp" />
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:text="YOUR GLASSES"
-                android:textColor="#FFA8620A"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/focusStatus"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:gravity="center"
-                android:text="Glasses are off right now"
-                android:textColor="#FF182A1E"
-                android:textSize="17sp"
-                android:textStyle="bold" />
-
-            <Button
-                android:id="@+id/focusConnectButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:background="@drawable/bg_connect"
-                android:minHeight="88dp"
-                android:text="CONNECT GLASSES"
-                android:textColor="#FFFFFFFF"
-                android:textSize="21sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <!-- Flexible space below, a little larger so the card stays central. -->
-        <View
+        <TextView
+            android:id="@+id/focusStatus"
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1.15" />
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:gravity="center"
+            android:text="Glasses are off right now"
+            android:textColor="#FF55685B"
+            android:textSize="15sp" />
+
+        <Button
+            android:id="@+id/focusConnectButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:background="@drawable/bg_connect"
+            android:minHeight="84dp"
+            android:text="CONNECT GLASSES"
+            android:textColor="#FFFFFFFF"
+            android:textSize="20sp"
+            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/notNow"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/bg_btn_ghost"
-            android:paddingStart="22dp"
-            android:paddingTop="14dp"
-            android:paddingEnd="22dp"
-            android:paddingBottom="14dp"
-            android:text="Look around first"
+            android:layout_marginTop="16dp"
+            android:gravity="center"
+            android:minHeight="48dp"
+            android:text="Not now"
+            android:textAllCaps="false"
             android:textColor="#FF20583A"
-            android:textSize="15sp"
-            android:textStyle="bold" />
+            android:textSize="15sp" />
     </LinearLayout>
 </FrameLayout>

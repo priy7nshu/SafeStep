@@ -84,6 +84,7 @@ class MainActivity : Activity() {
     private var mapFull = false
 
     private lateinit var destinationText: TextView
+    private lateinit var liveAddressText: TextView
     private lateinit var geminiField: EditText
     private lateinit var shortcutStatus: TextView
     private lateinit var voiceStatus: TextView
@@ -92,7 +93,7 @@ class MainActivity : Activity() {
     // The always-there dock, so the six things that matter are one thumb away
     // on every page.
     private lateinit var dockListen: Button
-    private lateinit var dockCamera: TextView
+    private lateinit var dockCamera: Button
     private lateinit var dockQuiet: Button
     private lateinit var dockAhead: Button
     private lateinit var dockWhere: Button
@@ -101,9 +102,11 @@ class MainActivity : Activity() {
     private lateinit var navHome: View
     private lateinit var navSafe: View
     private lateinit var navFoot: View
+    private lateinit var navSettings: View
     private lateinit var pageHome: View
     private lateinit var pageSafe: View
     private lateinit var pageFoot: View
+    private lateinit var pageSettings: View
 
     private val main = Handler(Looper.getMainLooper())
     private var attachTries = 0
@@ -188,6 +191,7 @@ class MainActivity : Activity() {
         langHi = findViewById(R.id.langHi)
         langBn = findViewById(R.id.langBn)
         destinationText = findViewById(R.id.destinationText)
+        liveAddressText = findViewById(R.id.liveAddressText)
         geminiField = findViewById(R.id.geminiField)
         shortcutStatus = findViewById(R.id.shortcutStatus)
         voiceStatus = findViewById(R.id.voiceStatus)
@@ -223,9 +227,11 @@ class MainActivity : Activity() {
         navHome = findViewById(R.id.navHome)
         navSafe = findViewById(R.id.navSafe)
         navFoot = findViewById(R.id.navFoot)
+        navSettings = findViewById(R.id.navSettings)
         pageHome = findViewById(R.id.pageHome)
         pageSafe = findViewById(R.id.pageSafe)
         pageFoot = findViewById(R.id.pageFoot)
+        pageSettings = findViewById(R.id.pageSettings)
 
         geminiField.setText(prefs.getString(Prefs.GEMINI_KEY, ""))
 
@@ -376,6 +382,7 @@ class MainActivity : Activity() {
         navHome.setOnClickListener { showPage(0) }
         navSafe.setOnClickListener { showPage(1) }
         navFoot.setOnClickListener { showPage(2) }
+        navSettings.setOnClickListener { showPage(3) }
     }
 
     private fun showPage(index: Int) {
@@ -383,10 +390,12 @@ class MainActivity : Activity() {
         pageHome.visibility = if (index == 0) View.VISIBLE else View.GONE
         pageSafe.visibility = if (index == 1) View.VISIBLE else View.GONE
         pageFoot.visibility = if (index == 2) View.VISIBLE else View.GONE
+        pageSettings.visibility = if (index == 3) View.VISIBLE else View.GONE
 
         styleTab(navHome, index == 0)
         styleTab(navSafe, index == 1)
         styleTab(navFoot, index == 2)
+        styleTab(navSettings, index == 3)
 
         if (index == 1) {
             // A picture cannot be given to a page that is hidden, so the
@@ -533,6 +542,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (geo.isBlank()) {
                     if (mapLoaded) mapView.evaluateJavascript("clearRoute()", null)
+                    updateWalkUi(false)
                 } else {
                     if (mapLoaded) {
                         mapView.evaluateJavascript("drawRoute(${JSONObject.quote(geo)})", null)
@@ -559,6 +569,7 @@ class MainActivity : Activity() {
         }
 
         updateConnectState(service.isConnected())
+        updateWalkUi(service.isNavigating())
         val saved = service.savedDestination()
         if (saved.isNotBlank()) destinationText.text = saved
     }
@@ -798,12 +809,11 @@ class MainActivity : Activity() {
         setSwitch(R.id.swSmartLearn, prefs.getBool(Prefs.SMART_LEARN, true))
         setSwitch(R.id.swNavVib, prefs.getBool(Prefs.VIB_NAV, true))
         setSwitch(R.id.swNavDistance, prefs.getBool(Prefs.VOICE_DISTANCE, false))
+        setSwitch(R.id.swNavTurnAhead, prefs.getBool(Prefs.NAV_TURN_AHEAD, true))
         setSwitch(R.id.swTriggerVolume, prefs.getBool(Prefs.TRIGGER_VOLUME, true))
         setSwitch(R.id.swTriggerShake, prefs.getBool(Prefs.TRIGGER_SHAKE, true))
         setSwitch(R.id.swVoiceCommands, prefs.getBool(Prefs.VOICE_COMMANDS, true))
-        setSwitch(R.id.swTorch, prefs.getBool(Prefs.TORCH, false))
-        setSwitch(R.id.swTorchAuto, prefs.getBool(Prefs.TORCH_AUTO, false))
-        setSwitch(R.id.swGeminiControl, prefs.getBool(Prefs.GEMINI_CONTROL, false))
+        setSwitch(R.id.swGeminiControl, prefs.getBool(Prefs.GEMINI_CONTROL, true))
         loadingSwitches = false
         updateCameraStatus(prefs.getBool(Prefs.CAMERA_ON, true))
     }
@@ -832,7 +842,10 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.whereAmIButton).setOnClickListener { svc()?.whereAmI() }
         findViewById<Button>(R.id.destButton).setOnClickListener { askDestination() }
         findViewById<Button>(R.id.startNavButton).setOnClickListener { startWalking() }
-        findViewById<Button>(R.id.stopNavButton).setOnClickListener { svc()?.stopNavigation() }
+        findViewById<Button>(R.id.stopNavButton).setOnClickListener {
+            svc()?.stopNavigation()
+            updateWalkUi(false)
+        }
 
         findViewById<Button>(R.id.accessibilityButton).setOnClickListener {
             startActivity(Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -882,6 +895,7 @@ class MainActivity : Activity() {
         bindSwitch(R.id.swVoiceLight, Prefs.VOICE_LIGHT)
         bindSwitch(R.id.swNavVib, Prefs.VIB_NAV)
         bindSwitch(R.id.swNavDistance, Prefs.VOICE_DISTANCE)
+        bindSwitch(R.id.swNavTurnAhead, Prefs.NAV_TURN_AHEAD)
         bindSwitch(R.id.swVoiceBattery, Prefs.VOICE_BATTERY)
         bindSwitch(R.id.swDictate, Prefs.DICTATE)
         bindSwitch(R.id.swCloudEye, Prefs.CLOUD_ON)
@@ -964,7 +978,7 @@ class MainActivity : Activity() {
             }
         }
         findViewById<Button>(R.id.describeButton).setOnClickListener {
-            speak(describeAhead())
+            speakLoud(describeAhead())
         }
         findViewById<Switch>(R.id.swVoiceCommands).setOnCheckedChangeListener { _, checked ->
             // While every spoken word is off, this switch cannot quietly open
@@ -981,62 +995,21 @@ class MainActivity : Activity() {
             prefs.setBool(Prefs.VOICE_COMMANDS, checked)
             if (checked) voiceCommands?.start() else voiceCommands?.stop()
         }
-        findViewById<Switch>(R.id.swTorch).setOnCheckedChangeListener { _, checked ->
-            if (loadingSwitches) return@setOnCheckedChangeListener
-            val now = prefs.getBool(Prefs.TORCH, false)
-            if (checked == now) return@setOnCheckedChangeListener
-            loadingSwitches = true
-            setSwitch(R.id.swTorch, now)
-            loadingSwitches = false
-            confirmThen(
-                if (checked) "Should I turn the flashlight on?"
-                else "Should I turn the flashlight off?",
-                onYes = { setTorch(checked) },
-                onNo = {
-                    speakLoud(
-                        if (checked) "The flashlight stays off."
-                        else "The flashlight stays on."
-                    )
-                }
-            )
-        }
-
-        // The same light, but switched by the light sensor. It asks first,
-        // like every other big change, and the ears or the buttons answer.
-        findViewById<Switch>(R.id.swTorchAuto).setOnCheckedChangeListener { _, checked ->
-            if (loadingSwitches) return@setOnCheckedChangeListener
-            val now = prefs.getBool(Prefs.TORCH_AUTO, false)
-            if (checked == now) return@setOnCheckedChangeListener
-            loadingSwitches = true
-            setSwitch(R.id.swTorchAuto, now)
-            loadingSwitches = false
-            confirmThen(
-                if (checked) "Should I turn the flashlight on by itself in the dark?"
-                else "Should I stop turning the flashlight on by itself?",
-                onYes = { setAutoTorch(checked) },
-                onNo = {
-                    speakLoud(
-                        if (checked) "The flashlight stays manual."
-                        else "The flashlight still comes on in the dark."
-                    )
-                }
-            )
-        }
-
         // Gemini is a helper for the sentences the built-in list does not
         // know. It is off unless somebody turns it on, and when it is off no
         // request ever leaves the phone.
         findViewById<Switch>(R.id.swGeminiControl).setOnCheckedChangeListener { _, checked ->
             if (loadingSwitches) return@setOnCheckedChangeListener
-            if (checked == prefs.getBool(Prefs.GEMINI_CONTROL, false)) {
+            if (checked == prefs.getBool(Prefs.GEMINI_CONTROL, true)) {
                 return@setOnCheckedChangeListener
             }
             prefs.setBool(Prefs.GEMINI_CONTROL, checked)
+            updateDock()
             if (!checked) {
-                speak("Gemini control off. Only the built-in phrases work.")
+                speakLoud("AI assistant off. Only the fixed commands work.")
                 return@setOnCheckedChangeListener
             }
-            speak("Gemini control on. Say a command in your own words.")
+            speakLoud("AI assistant on. Say a command in your own words.")
             if (prefs.getString(Prefs.GEMINI_KEY, "").isBlank()) {
                 speakLoud(
                     "Gemini control is on, but there is no Google key yet. " +
@@ -1462,21 +1435,13 @@ class MainActivity : Activity() {
      * Each one does its thing in a single tap and says so out loud.
      */
     private fun wireDock() {
-        // Start or stop the ears. This is also the way back from "stop".
-        dockListen.setOnClickListener {
-            if (isMicOn()) {
-                pauseListening()
-            } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
-                PackageManager.PERMISSION_GRANTED
-            ) {
-                requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
-            } else {
-                resumeListening()
-            }
-        }
+        // The assistant: one tap turns the AI's understanding of full
+        // sentences on or off. The microphone itself is the big button on
+        // Home, so these two never get confused.
+        dockListen.setOnClickListener { toggleAi() }
 
-        // The eye is shown, not switched, here: the camera's state is read at
-        // a glance from any page, and changed on the camera page or by voice.
+        // The whole system, in one tap, exactly like the switch in Settings.
+        dockCamera.setOnClickListener { toggleSafeStep() }
 
         // Silence, at once: the sentence stops and the room stops being heard.
         dockQuiet.setOnClickListener {
@@ -1508,10 +1473,16 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Answers a deliberate tap, even while the app has been told to be quiet. */
+    /**
+     * Answers a deliberate tap, even while the app has been told to be quiet.
+     *
+     * The top-right VOICE OFF switch silences the app's own comments and
+     * warnings, but a button the wearer actually pressed must always answer:
+     * otherwise "Where am I" would do nothing at all. Only a phone call still
+     * keeps it quiet.
+     */
     private fun speakLoud(text: String) {
-        if (text.isBlank()) return
-        if (voiceAllOff() || inCall) return
+        if (text.isBlank() || inCall) return
         val service = svc()
         if (service != null) service.speakNow(text) else localVoice().say(text)
     }
@@ -1695,36 +1666,56 @@ class MainActivity : Activity() {
         return true
     }
 
+    /** One tap on the dock's AI button: full-sentence understanding on or off. */
+    private fun toggleAi() {
+        val on = !prefs.getBool(Prefs.GEMINI_CONTROL, true)
+        prefs.setBool(Prefs.GEMINI_CONTROL, on)
+        loadingSwitches = true
+        setSwitch(R.id.swGeminiControl, on)
+        loadingSwitches = false
+        updateDock()
+        speakLoud(
+            if (on) "AI assistant on. Say anything in your own words."
+            else "AI assistant off. The fixed commands still work."
+        )
+    }
+
+    /** One tap on the dock's SafeStep button: the same switch as in Settings. */
+    private fun toggleSafeStep() {
+        val on = !prefs.getBool(Prefs.SAFESTEP_ON, true)
+        loadingSwitches = true
+        setSwitch(R.id.swSafeStepOn, on)
+        loadingSwitches = false
+        applySafetyState(on)
+        updateDock()
+    }
+
     /** The dock always shows the state it is in, in big words. */
     private fun updateDock() {
         if (!::dockListen.isInitialized) return
-        val ears = isMicOn()
-        dockListen.text = I18n.t(
-            when {
-                voiceAllOff() -> "🔇\nVoice off"
-                ears -> "🎤\nStop"
-                else -> "🎤\nStart"
-            }
+        val ai = prefs.getBool(Prefs.GEMINI_CONTROL, true)
+        dockListen.text = I18n.t(if (ai) "🤖\nAI on" else "🤖\nAI off")
+        dockListen.setBackgroundResource(
+            if (ai) R.drawable.bg_connect else R.drawable.bg_btn_soft
+        )
+        dockListen.setTextColor(
+            Color.parseColor(if (ai) "#FFFFFFFF" else "#FF55685B")
         )
         dockListen.contentDescription =
-            when {
-                voiceAllOff() -> "Voice is off. Tap to turn it back on."
-                ears -> "Microphone is on. Tap to stop listening."
-                else -> "Microphone is off. Tap to start listening."
-            }
+            if (ai) "The AI assistant is on. Tap to turn it off."
+            else "The AI assistant is off. Tap to turn it on."
 
-        val cameraOn = prefs.getBool(Prefs.CAMERA_ON, true) &&
-            prefs.getBool(Prefs.SAFESTEP_ON, true)
-        dockCamera.text = I18n.t(if (cameraOn) "📷\nCamera on" else "📷\nCamera off")
+        val safeOn = prefs.getBool(Prefs.SAFESTEP_ON, true)
+        dockCamera.text = I18n.t(if (safeOn) "🛡\nSafeStep on" else "🛡\nSafeStep off")
         dockCamera.setBackgroundResource(
-            if (cameraOn) R.drawable.bg_connect else R.drawable.bg_btn_soft
+            if (safeOn) R.drawable.bg_connect else R.drawable.bg_btn_soft
         )
         dockCamera.setTextColor(
-            Color.parseColor(if (cameraOn) "#FFFFFFFF" else "#FF55685B")
+            Color.parseColor(if (safeOn) "#FFFFFFFF" else "#FF55685B")
         )
         dockCamera.contentDescription =
-            if (cameraOn) "Camera is on." else "Camera is off."
-
+            if (safeOn) "SafeStep is on. Tap to turn it off."
+            else "SafeStep is off. Tap to turn it on."
     }
 
     /**
@@ -1884,8 +1875,45 @@ class MainActivity : Activity() {
                 return true
             }
 
+            has("cancel", "destination") || has("clear", "destination") ||
+                has("cancel", "navigation") || has("stop", "route") -> {
+                service?.stopNavigation()
+                service?.clearDestination()
+                destinationText.text = I18n.t("Nothing chosen yet")
+                speakLoud("Destination cancelled.")
+                return true
+            }
+
             has("battery") -> {
-                speak(service?.batteryText() ?: "The phone battery is still being read.")
+                speakLoud(service?.batteryText() ?: "The phone battery is still being read.")
+                return true
+            }
+
+            has("settings") -> {
+                showPage(3)
+                speakLoud("Settings open. Manual, SafeStep, and FootPilot settings are all here.")
+                return true
+            }
+
+            has("ai", "on") || has("assistant", "on") ||
+                has("understand", "on") || has("ai", "enable") -> {
+                prefs.setBool(Prefs.GEMINI_CONTROL, true)
+                loadingSwitches = true
+                setSwitch(R.id.swGeminiControl, true)
+                loadingSwitches = false
+                updateDock()
+                speakLoud("AI assistant on.")
+                return true
+            }
+
+            has("ai", "off") || has("assistant", "off") ||
+                has("understand", "off") || has("ai", "disable") -> {
+                prefs.setBool(Prefs.GEMINI_CONTROL, false)
+                loadingSwitches = true
+                setSwitch(R.id.swGeminiControl, false)
+                loadingSwitches = false
+                updateDock()
+                speakLoud("AI assistant off. The fixed commands still work.")
                 return true
             }
 
@@ -1894,9 +1922,9 @@ class MainActivity : Activity() {
                     "You can say: where am I. What is in front of me. Where should I go. " +
                         "Navigate to, and a place. Change destination to, and a place. " +
                         "Start walking. Stop walking. Show the map. Camera on. Camera off. " +
-                        "Flashlight on. Flashlight off. Battery. Connect the glasses. " +
-                        "Safe step off. Say stop to make me quiet, and start to wake me. " +
-                        "Say, voice off, to silence every spoken word."
+                        "Battery. Connect the glasses. Cancel destination. Settings. " +
+                        "AI on. AI off. Safe step off. Say stop to make me quiet, " +
+                        "and start to wake me. Say, voice off, to silence every spoken word."
                 )
                 return true
             }
@@ -1941,7 +1969,7 @@ class MainActivity : Activity() {
         // Nothing local matched. With Gemini control on, the AI maps the very
         // same sentence onto the very same actions; with it off, an unknown
         // sentence is simply not a command.
-        if (prefs.getBool(Prefs.GEMINI_CONTROL, false)) {
+        if (prefs.getBool(Prefs.GEMINI_CONTROL, true)) {
             askGemini(said)
             return true
         }
@@ -2009,14 +2037,61 @@ class MainActivity : Activity() {
             "torch_on" -> setTorch(true)
             "torch_off" -> setTorch(false)
 
+            "safe_step_on" -> {
+                loadingSwitches = true
+                setSwitch(R.id.swSafeStepOn, true)
+                loadingSwitches = false
+                applySafetyState(true)
+                updateDock()
+            }
+
+            "safe_step_off" -> {
+                loadingSwitches = true
+                setSwitch(R.id.swSafeStepOn, false)
+                loadingSwitches = false
+                applySafetyState(false)
+                updateDock()
+            }
+
+            "cancel_destination" -> {
+                svc()?.stopNavigation()
+                svc()?.clearDestination()
+                destinationText.text = I18n.t("Nothing chosen yet")
+                updateWalkUi(false)
+                speakLoud("Destination cancelled.")
+            }
+
+            "ai_on" -> {
+                prefs.setBool(Prefs.GEMINI_CONTROL, true)
+                loadingSwitches = true
+                setSwitch(R.id.swGeminiControl, true)
+                loadingSwitches = false
+                updateDock()
+                speakLoud("AI assistant on.")
+            }
+
+            "ai_off" -> {
+                prefs.setBool(Prefs.GEMINI_CONTROL, false)
+                loadingSwitches = true
+                setSwitch(R.id.swGeminiControl, false)
+                loadingSwitches = false
+                updateDock()
+                speakLoud("AI assistant off. The fixed commands still work.")
+            }
+
+            "open_settings" -> {
+                showPage(3)
+                speakLoud("Settings open.")
+            }
+
             "battery" -> speak(
                 svc()?.batteryText() ?: "The phone battery is still being read."
             )
 
             "help" -> speak(
                 "You can say: where am I. What is in front of me. Where should I go. " +
-                    "Navigate to, and a place. Start walking. Stop walking. Camera on. " +
-                    "Camera off. Flashlight on. Flashlight off. Battery. Connect the glasses."
+                    "Navigate to, and a place. Cancel destination. Start walking. " +
+                    "Stop walking. Settings. AI on. AI off. Battery. Connect the glasses."
             )
 
             "connect_glasses" -> onConnectTapped()
@@ -2025,13 +2100,17 @@ class MainActivity : Activity() {
 
             "navigate" -> {
                 if (place.isBlank()) {
-                    speak("Say the name of the place.")
+                    speakLoud("Say the name of the place.")
                 } else {
                     showPage(2)
                     destinationText.text = "Looking for $place…"
-                    speak("Finding $place. Starting the walk.")
-                    if (svc() != null) svc()?.searchDestination(place, true)
-                    else speak("FootPilot is still starting. Ask again in a moment.")
+                    speakLoud("Finding $place. Starting the walk.")
+                    if (svc() != null) {
+                        svc()?.searchDestination(place, true)
+                        updateWalkUi(true)
+                    } else {
+                        speakLoud("FootPilot is still starting. Ask again in a moment.")
+                    }
                 }
             }
 
@@ -2128,38 +2207,20 @@ class MainActivity : Activity() {
     }
 
     /** The phone light, from the switch and from the voice command alike. */
+    /**
+     * The flashlight always looks after itself: it comes on when the camera
+     * sees real darkness and goes out when the way is bright again. There is
+     * no switch to forget, and asking by voice still works.
+     */
     private fun setTorch(on: Boolean) {
         prefs.setBool(Prefs.TORCH, on)
-        loadingSwitches = true
-        setSwitch(R.id.swTorch, on)
-        loadingSwitches = false
-
         val worked = CameraSafetyService.get()?.setTorch(on) == true
-        speak(
+        speakLoud(
             when {
                 worked && on -> "Flashlight on."
                 worked -> "Flashlight off."
                 else -> "The flashlight is not ready yet."
             }
-        )
-    }
-
-    /**
-     * The flashlight that comes on by itself in a dark street or at night.
-     *
-     * It waits a few seconds of real darkness before lighting up and a long
-     * stretch of daylight before going out, so shadows and headlights do not
-     * make it blink. Switching the flashlight by hand always overrides it.
-     */
-    private fun setAutoTorch(on: Boolean) {
-        prefs.setBool(Prefs.TORCH_AUTO, on)
-        loadingSwitches = true
-        setSwitch(R.id.swTorchAuto, on)
-        loadingSwitches = false
-        CameraSafetyService.get()?.refreshAutoTorch()
-        speak(
-            if (on) "Auto flashlight on. It will light up in the dark."
-            else "Auto flashlight off."
         )
     }
 
@@ -2481,6 +2542,66 @@ class MainActivity : Activity() {
                 "${loc.accuracy.toDouble()}, $bearing, $speed, $mapHeading)",
             null
         )
+        updateLiveAddress(loc)
+    }
+
+    // ---------------------------------------------------------
+    //  The live address, under the map
+    // ---------------------------------------------------------
+    private var liveAddrAt = 0L
+    private var liveAddrLat = 0.0
+    private var liveAddrLng = 0.0
+
+    /**
+     * The street and area the phone is really in, refreshed as the wearer
+     * walks. One lookup at a time, only after a real move, so the free map
+     * service is not hammered and the line never flickers between old fixes.
+     */
+    private fun updateLiveAddress(loc: Location) {
+        val now = SystemClock.elapsedRealtime()
+        val moved = if (liveAddrLat == 0.0 && liveAddrLng == 0.0) Double.MAX_VALUE else {
+            val d = FloatArray(1)
+            Location.distanceBetween(liveAddrLat, liveAddrLng, loc.latitude, loc.longitude, d)
+            d[0].toDouble()
+        }
+        if (now - liveAddrAt < 10_000L && moved < 15.0) return
+        liveAddrAt = now
+        liveAddrLat = loc.latitude
+        liveAddrLng = loc.longitude
+        val acc = loc.accuracy.toInt()
+        Thread {
+            val address = reverseAddress(loc.latitude, loc.longitude)
+            main.post {
+                if (isFinishing || isDestroyed) return@post
+                liveAddressText.text = when {
+                    address != null && acc > 0 ->
+                        "📍  $address · accurate to $acc m"
+                    address != null -> "📍  $address"
+                    acc > 0 -> "📍  Live location · accurate to $acc m"
+                    else -> "📍  Live location"
+                }
+            }
+        }.start()
+    }
+
+    /** The street name for a point, free from OpenStreetMap. */
+    private fun reverseAddress(lat: Double, lng: Double): String? {
+        return try {
+            val url = java.net.URL(
+                "https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18" +
+                    "&accept-language=${I18n.apiCode()}&lat=$lat&lon=$lng"
+            )
+            val conn = url.openConnection() as java.net.HttpURLConnection
+            conn.connectTimeout = 8000
+            conn.readTimeout = 10000
+            conn.setRequestProperty("User-Agent", "SafeStep/1.6 (Android walking aid)")
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            conn.disconnect()
+            val name = JSONObject(body).optString("display_name", "")
+            name.split(",").take(3).joinToString(", ").trim().ifBlank { null }
+        } catch (e: Exception) {
+            null
+        }
     }
 
     /**
@@ -2607,6 +2728,21 @@ class MainActivity : Activity() {
         // itself, the way a navigation app does, with no extra tap.
         enterMapFullScreen()
         service.startNavigation()
+        updateWalkUi(service.isNavigating())
+    }
+
+    /**
+     * The Start button shows that the walk has really begun: it dims and
+     * says so, instead of looking exactly as it did before the tap.
+     */
+    private fun updateWalkUi(walking: Boolean) {
+        val start = findViewById<Button>(R.id.startNavButton)
+        val stop = findViewById<Button>(R.id.stopNavButton)
+        start.isEnabled = !walking
+        start.alpha = if (walking) 0.45f else 1f
+        start.text = I18n.t(if (walking) "✓  WALKING — STARTED" else "START WALKING")
+        stop.isEnabled = walking
+        stop.alpha = if (walking) 1f else 0.45f
     }
 
     /**

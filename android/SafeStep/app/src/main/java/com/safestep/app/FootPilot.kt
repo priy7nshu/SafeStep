@@ -87,6 +87,17 @@ class FootPilot(
     private var lastFix: Location? = null
     private var awaitingWhere = false
 
+    /** Standing still: the last time the wearer actually moved. */
+    private var lastMoveAt: Long = 0L
+    private var lastMoveLat: Double = 0.0
+    private var lastMoveLng: Double = 0.0
+
+    /** The last time the next turn was repeated while standing still. */
+    private var lastStillReminderAt: Long = 0L
+
+    /** The last time the "turn in 10 metres" warning was said. */
+    private var lastNearAt: Long = 0L
+
     fun isNavigating(): Boolean = navigating
 
     fun destinationName(): String = destination
@@ -191,7 +202,13 @@ class FootPilot(
             foundNear(text, lat0, lng0, STATE_KM)?.let { return it }
             Thread.sleep(1100L)
         }
-        return foundNear(text, lat0, lng0, 0.0)
+        val anywhere = foundNear(text, lat0, lng0, 0.0)
+        if (anywhere != null) return anywhere
+        // Hindi or Bangla words may find nothing in that script. The same
+        // place is still in OpenStreetMap under its English name, so the
+        // search is tried once more in English before giving up.
+        if (I18n.apiCode() != "en") return foundNear(text, lat0, lng0, 0.0, "en")
+        return null
     }
 
     /**
@@ -202,12 +219,13 @@ class FootPilot(
         text: String,
         lat0: Double?,
         lng0: Double?,
-        radiusKm: Double
+        radiusKm: Double,
+        language: String = I18n.apiCode()
     ): Found? {
         return try {
             val url = StringBuilder(
                 "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=15" +
-                    "&addressdetails=1&accept-language=${I18n.apiCode()}&q=" +
+                    "&addressdetails=1&accept-language=$language&q=" +
                     URLEncoder.encode(text, "UTF-8")
             )
             if (lat0 != null && lng0 != null && radiusKm > 0) {
@@ -285,6 +303,11 @@ class FootPilot(
         announcedApproach = false
         lastAnnouncedBucket = -1
         lastRecalcAt = 0L
+        lastMoveAt = System.currentTimeMillis()
+        lastMoveLat = 0.0
+        lastMoveLng = 0.0
+        lastStillReminderAt = 0L
+        lastNearAt = 0L
 
         cb.navStatus("Finding a walking route…")
         requestRoute(fix, false)
@@ -302,6 +325,21 @@ class FootPilot(
         stopLocationUpdates()
         cb.navClear()
         cb.navStatus("Navigation stopped")
+    }
+
+    /** "Cancel destination": the walk stops and no place is chosen any more. */
+    fun clearDestination() {
+        if (navigating) stop()
+        destination = ""
+        destLat = 0.0
+        destLng = 0.0
+        steps = ArrayList()
+        stepIndex = 0
+        prefs.setString(Prefs.DESTINATION, "")
+        prefs.setString(Prefs.DEST_LAT, "0")
+        prefs.setString(Prefs.DEST_LNG, "0")
+        cb.navClear()
+        cb.navStatus("No place chosen yet")
     }
 
     /**
@@ -633,14 +671,37 @@ class FootPilot(
             return
         }
 
+        val now = System.currentTimeMillis()
+        // Moving or standing still, from the GPS itself, so a fix that keeps
+        // arriving with the same coordinates still counts as standing still.
+        if (lastMoveLat == 0.0 && lastMoveLng == 0.0) {
+            lastMoveLat = loc.latitude
+            lastMoveLng = loc.longitude
+            lastMoveAt = now
+        } else {
+            val moved = FloatArray(1)
+            Location.distanceBetween(
+                lastMoveLat, lastMoveLng, loc.latitude, loc.longitude, moved
+            )
+            if (moved[0] >= 3f) {
+                lastMoveLat = loc.latitude
+                lastMoveLng = loc.longitude
+                lastMoveAt = now
+            }
+        }
+
         val target = steps[stepIndex]
         val d = FloatArray(1)
         Location.distanceBetween(loc.latitude, loc.longitude, target.endLat, target.endLng, d)
         val dist = d[0]
+        val side = when {
+            target.side < 0 -> "left"
+            target.side > 0 -> "right"
+            else -> ""
+        }
 
         // Clearly away from the route: rebuild it.
         if (dist > 150f && stepIndex < steps.size - 1) {
-            val now = System.currentTimeMillis()
             if (now - lastRecalcAt > 20000) {
                 lastRecalcAt = now
                 cb.navBuzz("Y", 2500)
@@ -651,14 +712,32 @@ class FootPilot(
             return
         }
 
-        // One short buzz on that side before the turn.
-        if (target.side != 0 && !announcedApproach && dist < 40f) {
+        // Standing in one place for five seconds: say the next turn again,
+        // with how far away it is, so nobody has to guess which way to go.
+        val stillFor = now - lastMoveAt
+        if (target.side != 0 && stillFor >= 5000 && dist >= 12f &&
+            now - lastStillReminderAt >= 5000
+        ) {
+            lastStillReminderAt = now
+            val metres = roundToTen(dist)
+            cb.navBuzz(if (target.side < 0) "AL" else "AR", 700)
+            cb.navSay("Still here. Turn $side after $metres metres.")
+        }
+
+        // The early warning, one short buzz on the side of the turn.
+        if (target.side != 0 && !announcedApproach && dist < 40f && dist >= 16f &&
+            prefs.getBool(Prefs.NAV_TURN_AHEAD, true)
+        ) {
             announcedApproach = true
             cb.navBuzz(if (target.side < 0) "AL" else "AR", 600)
-            cb.navSay(
-                "Go ${if (target.side < 0) "left" else "right"} in " +
-                    "${dist.roundToInt()} metres."
-            )
+            cb.navSay("Turn $side in ${roundToTen(dist)} metres.")
+        }
+
+        // Getting close: say it once more, clearly, at about ten metres.
+        if (target.side != 0 && dist < 16f && now - lastNearAt > 4000) {
+            lastNearAt = now
+            cb.navBuzz(if (target.side < 0) "AL" else "AR", 900)
+            cb.navSay("Turn $side in ${roundToTen(dist)} metres.")
         }
 
         // The turn itself.
@@ -666,16 +745,17 @@ class FootPilot(
             when {
                 target.side < 0 -> {
                     cb.navBuzz("L", 1600)
-                    cb.navSay("Go left now.")
+                    cb.navSay("Turn left now.")
                 }
                 target.side > 0 -> {
                     cb.navBuzz("R", 1600)
-                    cb.navSay("Go right now.")
+                    cb.navSay("Turn right now.")
                 }
                 else -> cb.navSay("Keep going straight.")
             }
             stepIndex++
             announcedApproach = false
+            lastNearAt = 0L
             if (stepIndex >= steps.size) {
                 arrived()
             } else {
@@ -693,6 +773,12 @@ class FootPilot(
                 cb.navSay("About $bucket metres to go.")
             }
         }
+    }
+
+    /** 38 m is said as "40 metres", 12 m as "10 metres": easier to hold on to. */
+    private fun roundToTen(metres: Float): Int {
+        val ten = (metres / 10f).roundToInt() * 10
+        return ten.coerceAtLeast(10)
     }
 
     private fun remainingMeters(distToNextTurn: Float): Int {

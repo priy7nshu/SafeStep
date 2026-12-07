@@ -304,7 +304,10 @@ class GlassesService : Service(), SafeStepBle.Listener {
      * tapped the button and is waiting for an answer.
      */
     fun speakNow(text: String) {
-        if (!voiceAllowed()) return
+        // A button the wearer pressed always answers, even when the top-right
+        // switch has turned the app's own voice off. Only a call stays quiet.
+        if (phoneInCall) return
+        if (!prefs.getBool(Prefs.VOICE_MASTER, true)) return
         voice.say(text, false)
     }
 
@@ -335,7 +338,13 @@ class GlassesService : Service(), SafeStepBle.Listener {
 
     fun startNavigation() = footPilot.start()
 
+    /** True once a walk really started (a destination and a GPS fix exist). */
+    fun isNavigating(): Boolean = footPilot.isNavigating()
+
     fun stopNavigation() = footPilot.stop()
+
+    /** "Cancel my destination": stop walking and forget the place. */
+    fun clearDestination() = footPilot.clearDestination()
 
     fun whereAmI() = footPilot.whereAmI()
 
@@ -435,7 +444,10 @@ class GlassesService : Service(), SafeStepBle.Listener {
         }
 
         override fun navSayNow(text: String) {
-            if (!voiceAllowed()) return
+            // A deliberate question (Where am I, Where should I go) answers
+            // even while every automatic comment is silenced.
+            if (phoneInCall) return
+            if (!prefs.getBool(Prefs.VOICE_MASTER, true)) return
             voice.say(text, false)
         }
 

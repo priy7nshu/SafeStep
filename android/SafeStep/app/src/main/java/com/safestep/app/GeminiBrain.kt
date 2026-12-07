@@ -38,6 +38,12 @@ object GeminiBrain {
         "camera_off",
         "torch_on",
         "torch_off",
+        "safe_step_on",
+        "safe_step_off",
+        "cancel_destination",
+        "ai_on",
+        "ai_off",
+        "open_settings",
         "battery",
         "help",
         "connect_glasses",
@@ -172,6 +178,12 @@ object GeminiBrain {
         camera_off        stop the camera
         torch_on          flashlight on
         torch_off         flashlight off
+        safe_step_on      turn the whole SafeStep system on
+        safe_step_off     turn the whole SafeStep system off
+        cancel_destination stop the walk and forget the chosen place
+        ai_on             turn the AI assistant on
+        ai_off            turn the AI assistant off
+        open_settings     show the settings page
         battery           phone battery level
         help              list the commands
         connect_glasses   connect the glasses

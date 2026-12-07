@@ -166,6 +166,8 @@ class MainActivity : Activity() {
 
     /** Midnight has spoken its warning; saying cancel or stay keeps the app on. */
     private var midnightPending = false
+    private var sleepLocked = false
+    private var sleepLockDialog: AlertDialog? = null
 
     /** Used only when the glasses service (which owns the usual voice) is off. */
     private var fallbackVoice: Voice? = null
@@ -179,8 +181,18 @@ class MainActivity : Activity() {
         // Four shakes or the volume pair (or a deliberate tap on the icon)
         // open this screen after the app has gone to sleep.
         if (prefs.getBool(Prefs.SLEEPING, false)) {
-            prefs.setBool(Prefs.SLEEPING, false)
-            wokeFromSleep = true
+            if (intent?.getBooleanExtra(EXTRA_FROM_TRIGGER, false) == true) {
+                prefs.setBool(Prefs.SLEEPING, false)
+                wokeFromSleep = true
+            } else if (GlassesService.canRun(this)) {
+                // The app is asleep: only four shakes or the volume pair wake it.
+                // The icon itself only explains how; it never turns the app on.
+                sleepLocked = true
+            } else {
+                // No wake path is available yet, so do not lock the wearer out.
+                prefs.setBool(Prefs.SLEEPING, false)
+                wokeFromSleep = true
+            }
         }
 
         appContent = findViewById(R.id.appContent)
@@ -302,6 +314,16 @@ class MainActivity : Activity() {
             midnightPending = false
             scheduleMidnightSleep()
         }
+        if (sleepLocked) {
+            sleepLocked = false
+            dismissSleepLock()
+            prefs.setBool(Prefs.SLEEPING, false)
+            main.removeCallbacks(finishSleep)
+            svc()?.wakeFromSleep()
+            attachCamera()
+            main.postDelayed({ greetFromShortcut() }, 1200L)
+            return
+        }
         if (prefs.getBool(Prefs.SLEEPING, false)) {
             prefs.setBool(Prefs.SLEEPING, false)
             main.removeCallbacks(finishSleep)
@@ -317,6 +339,13 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // While asleep, the screen only shows how to wake the app; it does not
+        // start the camera, the microphone or the navigation.
+        if (sleepLocked) {
+            GlassesService.start(this)
+            showSleepLock()
+            return
+        }
         // The screen is on its way out after a shutdown: do not restart the
         // camera or the ears just because a dialog closed.
         if (prefs.getBool(Prefs.SLEEPING, false)) return
@@ -416,6 +445,7 @@ class MainActivity : Activity() {
         dismissConfirmDialog()
         main.removeCallbacksAndMessages(null)
         voiceCommands?.stop()
+        dismissSleepLock()
         if (prefs.getBool(Prefs.SLEEPING, false)) CameraSafetyService.stop(this)
         runCatching { fallbackVoice?.shutdown() }
     }
@@ -1665,6 +1695,28 @@ class MainActivity : Activity() {
      * first asks what will stop; the second makes sure it was not a misheard
      * command. Nothing changes until both are yes.
      */
+    private fun showSleepLock() {
+        if (sleepLockDialog?.isShowing == true) return
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(I18n.t("SafeStep is asleep"))
+            .setMessage(
+                I18n.t(
+                    "Shake the phone four times, or press Volume Up and Volume Down together, to wake it."
+                )
+            )
+            .setPositiveButton(I18n.t("CLOSE")) { _, _ -> finish() }
+            .setCancelable(false)
+            .create()
+        sleepLockDialog = dialog
+        dialog.show()
+    }
+
+    private fun dismissSleepLock() {
+        val dialog = sleepLockDialog ?: return
+        sleepLockDialog = null
+        runCatching { dialog.dismiss() }
+    }
+
     private fun askShutdown() {
         confirmThen(
             question = "Turn off SafeStep? The camera, voice, walking and warnings will stop.",

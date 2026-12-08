@@ -47,7 +47,6 @@ object GeminiBrain {
         "app_off",
         "open_settings",
         "battery",
-        "help",
         "connect_glasses",
         "silence",
         "wake",
@@ -188,7 +187,6 @@ object GeminiBrain {
         app_off           turn the whole app off; it will ask twice first
         open_settings     show the settings page
         battery           phone battery level
-        help              list the commands
         connect_glasses   connect the glasses
         silence           stop listening to the room
         wake              start listening again

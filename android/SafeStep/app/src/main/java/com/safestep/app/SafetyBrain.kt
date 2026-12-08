@@ -1094,14 +1094,16 @@ class SafetyBrain(
         val frameH = seen.firstOrNull()?.height ?: return
         if (frameH <= 0) return
 
-        val said = ArrayList<String>()
-        var more = 0
-        for (one in seen.sortedBy { distanceOf(it) }) {
+        // Separate into priority groups: dangerous things first.
+        val fenceLike = mutableListOf<ObstacleDetector.Seen>()
+        val wallLike = mutableListOf<ObstacleDetector.Seen>()
+        val animalLike = mutableListOf<ObstacleDetector.Seen>()
+        val other = mutableListOf<ObstacleDetector.Seen>()
+
+        for (one in seen) {
             val label = one.label.trim().lowercase()
             if (one.width <= 0 || one.height <= 0) continue
             if (label.isBlank() || label == "unknown") continue
-            // Read aloud uses a lower score threshold than warnings: naming a
-            // thing is not the same as warning about it.
             if (one.score < DICTATE_SCORE_MIN) continue
 
             val tall = (one.bottom - one.top).toFloat() / frameH
@@ -1110,28 +1112,50 @@ class SafetyBrain(
             val metres = distanceOf(one)
             if (metres > DICTATE_NEAR) continue
 
+            when {
+                label == "fence" -> fenceLike.add(one)
+                label == "wall" -> wallLike.add(one)
+                label in ANIMALS -> animalLike.add(one)
+                else -> other.add(one)
+            }
+        }
+
+        // Sort each group by distance (closest first).
+        val priority = listOf(fenceLike, wallLike, animalLike, other)
+            .map { it.sortedBy { distanceOf(it) } }
+            .filter { it.isNotEmpty() }
+
+        if (priority.isEmpty()) return
+
+        // Speak one object at a time with delay between them.
+        lastDictateAt = now
+        val allObjects = priority.flatten()
+        var index = 0
+
+        fun speakNext() {
+            if (index >= allObjects.size) return
+
+            val one = allObjects[index]
+            val label = one.label.trim().lowercase()
             val where = directionOf(one.left, one.right, one.width)
+            val name = spokenName(label)
+            val direction = directionWords(where)
+            val dist = distanceWords(distanceOf(one))
+
+            // Each object gets its own gap before it can be repeated.
             val key = "$label|$where"
             val heard = dictatedAt[key] ?: 0L
-            if (now - heard < DICTATE_GAP_MS) continue
             dictatedAt[key] = now
 
-            if (said.size >= DICTATE_MAX) {
-                more++
-                continue
-            }
-            said.add("${spokenName(label)} ${directionWords(where)}, ${distanceWords(metres)}")
-        }
-        if (said.isEmpty()) return
+            dictateListener?.invoke("$name. $direction. $dist.")
+            setStatus("Camera: $name, $direction, $dist")
+            index++
 
-        lastDictateAt = now
-        val line = buildString {
-            append(said.joinToString(". "))
-            append(".")
-            if (more > 0) append(" And $more more very close.")
+            // Delay before next object: short pause so each name is clear.
+            main.postDelayed({ speakNext() }, DICTATE_OBJECT_DELAY_MS)
         }
-        dictateListener?.invoke(line)
-        setStatus("Camera: $line")
+
+        speakNext()
     }
 
     /** Which third of the picture something is in: left, straight ahead, right. */
@@ -1743,6 +1767,9 @@ class SafetyBrain(
 
         /** Minimum score for a thing to be named in the read-aloud. */
         private const val DICTATE_SCORE_MIN = 0.20f
+
+        /** Pause between telling each object's name, so each is clear. */
+        private const val DICTATE_OBJECT_DELAY_MS = 2000L
 
         // ---- the chest pocket ----
         // How high the camera is carried is not a constant: it is learned

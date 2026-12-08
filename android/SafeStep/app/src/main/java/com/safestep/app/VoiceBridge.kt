@@ -150,9 +150,12 @@ object VoiceBridge {
             return true
         }
 
-        val wake = has("start", "listening") || has("wake", "up") ||
-            has("listen", "again") || has("start", "ears") ||
-            (has("start") && !has("walking") && !has("navigation") && !has("navigate"))
+        // "start listening", "start ears", "wake up", "listen again",
+        // "start" on its own (but not "start walking" or "start navigation").
+        val wake = has("start", "listening") || has("start", "ears") ||
+            has("wake", "up") || has("listen", "again") ||
+            (has("start") && !has("walking") && !has("navigation") &&
+                !has("navigate") && !has("working")) && !has("safe", "step")
         if (wake) {
             prefs.setBool(Prefs.LISTEN_PAUSED, false)
             service.speakNow("Listening.")
@@ -179,19 +182,30 @@ object VoiceBridge {
         if (!letThrough && spoken.isNotBlank() && spoken.contains(saidNorm)) return false
 
         when {
+            // "where am I", "where are we", "my location", "current location",
+            // "tell me where I am".
             has("where", "am", "i") || has("where", "are", "we") ||
-                has("my", "location") || has("current", "location") -> {
+                has("my", "location") || has("current", "location") ||
+                (has("tell") && has("where")) -> {
                 service.whereAmI()
                 return true
             }
 
-            has("where", "go") || has("which", "way") -> {
+            // "where should I go", "which way", "where to go", "what direction".
+            has("where", "go") || has("which", "way") ||
+                (has("where") && has("go")) || (has("what") && has("direction")) -> {
                 service.whereShouldIGo()
                 return true
             }
 
-            has("front") || has("ahead") || has("describe") || has("around", "me") ||
-                (has("what") && has("see")) || has("in", "front") -> {
+            // "what is in front of me", "what is ahead", "describe what you see",
+            // "what can you see", "around me", "in front".
+            // "front" alone is too broad (it can appear in other sentences), so
+            // require it with a verb or a sight word.
+            (has("what") && has("front")) || (has("what") && has("ahead")) ||
+                (has("what") && has("see")) || (has("describe")) ||
+                (has("around") && has("me")) || (has("in") && has("front")) ||
+                (has("ahead") && has("me")) -> {
                 val cam = CameraSafetyService.get()
                 service.speakNow(
                     if (cam == null) "The camera is not watching right now."
@@ -260,10 +274,8 @@ object VoiceBridge {
 
             has("help") || has("commands") || (has("what") && has("say")) -> {
                 service.speakNow(
-                    "You can say: where am I. What is in front of me. " +
-                        "Where should I go. Safe step on. Safe step off. " +
-                        "Read aloud on. Read aloud off. Battery. Help. " +
-                        "Stop to be quiet, start to wake me."
+                    "Where am I. What is ahead. Where to go. Safe step on or off. " +
+                        "Read aloud on or off. Battery. Stop to be quiet, start to listen."
                 )
                 return true
             }

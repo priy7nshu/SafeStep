@@ -18,7 +18,4 @@
     <item
         android:id="@+id/menu_nav_vibrate"
         android:title="Navigation buzz on / off" />
-    <item
-        android:id="@+id/menu_ai"
-        android:title="AI assistant on / off" />
 </menu>

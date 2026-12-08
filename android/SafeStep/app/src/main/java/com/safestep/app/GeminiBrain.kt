@@ -184,8 +184,7 @@ object GeminiBrain {
         safe_step_off     turn the whole SafeStep system off
                 cancel_destination     stop the walk and forget the chosen place
         save_destination      save the current destination in memory
-        ai_on             turn the AI assistant on
-        ai_off            turn the AI assistant off
+        ai_assistant       turn the AI assistant on or off (Settings only)
         app_off           turn the whole app off; it will ask twice first
         open_settings     show the settings page
         battery           phone battery level

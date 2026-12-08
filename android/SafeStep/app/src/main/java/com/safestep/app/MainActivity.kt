@@ -1661,10 +1661,6 @@ class MainActivity : Activity() {
                             )
                             true
                         }
-                        R.id.menu_ai -> {
-                            if (aiEnabled()) askAiOff() else askAiOn()
-                            true
-                        }
                         else -> false
                     }
                 }

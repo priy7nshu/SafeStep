@@ -116,6 +116,19 @@ object VoiceBridge {
             return true
         }
 
+        val asksForQuiet = words.any { it in QUIET_WORDS }
+
+        // "Stop" / "quiet" always works — even after a previous stop, even
+        // while paused, even while the app is speaking. It cuts the speech
+        // and closes the room. A second "stop" while already quiet is
+        // harmless: it just says the same thing again.
+        if (asksForQuiet) {
+            prefs.setBool(Prefs.LISTEN_PAUSED, true)
+            service.stopSpeaking()
+            service.speakNow("Quiet. Say start to wake me.")
+            return true
+        }
+
         val wake = has("start", "listening") || has("wake", "up") ||
             has("listen", "again") || has("start", "ears") ||
             (has("start") && !has("walking") && !has("navigation") && !has("navigate"))
@@ -131,8 +144,7 @@ object VoiceBridge {
         // itself (quiet / safe step) get through; the rest wait for quiet.
         // The ears stay open now, so this is what keeps a sentence the app
         // is saying from being acted on as a command.
-        val asksForQuiet = words.any { it in QUIET_WORDS }
-        val letThrough = asksForQuiet || aboutSafe
+        val letThrough = aboutSafe
         val speakingNow = service.isSpeaking()
         if (speakingNow && !letThrough) return false
 

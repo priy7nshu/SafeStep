@@ -149,15 +149,22 @@ class VoiceCommands(
      * never came back was the whole of "voice is not capturing".
      */
     /**
-     * Pause is now a light touch: the microphone stays open so a command can
-     * still be heard while the app speaks. The handlers filter the app's own
-     * voice. Only the safety timer is kept, in case a "finished talking"
-     * signal is lost.
+     * The app started talking: close the ears for a moment.
+     *
+     * The recogniser is actually cancelled so it cannot hear the app's own
+     * voice and turn it into a command. It comes back on its own after the
+     * app finishes talking — either via resume() or, if that signal is lost,
+     * via the safety timer.
      */
     fun pause() {
         resting = true
         main.removeCallbacks(unpause)
-        main.postDelayed(unpause, MAX_REST_MS)
+        // Cancel the current listen so the app's own voice is not heard.
+        if (listening) {
+            cancelListening()
+            // Restart on the safety timer if resume() is never called.
+            main.postDelayed(unpause, MAX_REST_MS)
+        }
     }
 
     /**
@@ -287,6 +294,10 @@ class VoiceCommands(
     private fun heard(text: String): Boolean {
         val phrase = text.trim()
         if (phrase.isBlank()) return false
+        // When the app is speaking, do not process the phrase — the microphone
+        // should be silent at this point, but partial results or a late result
+        // can still arrive. Drop them so the app does not hear itself.
+        if (resting) return false
         return try {
             onPhrase(phrase)
         } catch (e: Exception) {
@@ -378,7 +389,10 @@ class VoiceCommands(
         override fun onPartialResults(partialResults: Bundle?) {
             // A partial result is a phrase the recogniser is still working on.
             // Try it as a command: if it matches, great; if not, the final result
-            // will come later and be tried again.
+            // will come later and be tried again. When the app is speaking, skip
+            // partials too — the microphone should be quiet, but a late partial
+            // can still arrive and must not be turned into a command.
+            if (resting) return
             val partial = partialResults
                 ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 .orEmpty()

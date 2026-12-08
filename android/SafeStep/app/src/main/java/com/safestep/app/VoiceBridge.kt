@@ -82,12 +82,31 @@ object VoiceBridge {
             return true
         }
 
-        val aboutSafe = has("safe", "step") || has("safestep") || has("safety") ||
-            has("safe", "mode")
-        if (aboutSafe) {
-            val off = words.any { it in OFF_WORDS }
-            val on = words.any { it in ON_WORDS }
-            if (off && !on) {
+        // Detect a safe-step on/off request. The recogniser may hear
+        // "safe step on", "safestep off", "turn safe step on", "switch off
+        // safety", "enable safety mode" and the like, so we look for the
+        // product name plus a direction word, not for one exact sentence.
+        // "turn safe step on" → words {turn, safe, step, on} → isSafeProduct
+        //   is true (safe + step) and turnOn is true (on).
+        val isSafeStepProduct = has("safe", "step") || has("safestep") ||
+            has("safety")
+        val isModeTalk = has("mode") && (has("safe") || has("safety"))
+        val isSafeProduct = isSafeStepProduct || isModeTalk
+
+        // "turn safe step on" has "turn" as a verb; the direction still comes
+        // from TURN_ON_WORDS / TURN_OFF_WORDS, so this does not need its own path.
+
+        if (isSafeProduct) {
+            // Direction words: which way the user wants to move SafeStep.
+            // "stop" here means "turn it off", not "be quiet" — the quiet
+            // path is taken first, above, so this is only reached when the
+            // room is not asking for silence.
+            val turnOff = words.any { it in TURN_OFF_WORDS }
+            val turnOn = words.any { it in TURN_ON_WORDS }
+
+            if (turnOff && !turnOn) {
+                // "Safe step off", "turn safe step off", "disable safety",
+                // "switch off safestep", "safestep disable".
                 if (!prefs.getBool(Prefs.SAFESTEP_ON, true)) {
                     service.speakNow("SafeStep is already off.")
                 } else {
@@ -98,7 +117,9 @@ object VoiceBridge {
                 }
                 return true
             }
-            if (on && !off) {
+            if (turnOn && !turnOff) {
+                // "Safe step on", "turn safe step on", "enable safety mode",
+                // "switch on safestep", "safestep enable".
                 if (prefs.getBool(Prefs.SAFESTEP_ON, true)) {
                     service.speakNow("SafeStep is already on.")
                 } else {
@@ -120,7 +141,7 @@ object VoiceBridge {
 
         // "Stop" / "quiet" always works — even after a previous stop, even
         // while paused, even while the app is speaking. It cuts the speech
-        // and closes the room. A second "stop" while already quiet is
+        // and closes the room. A second "stop" while already quiet is
         // harmless: it just says the same thing again.
         if (asksForQuiet) {
             prefs.setBool(Prefs.LISTEN_PAUSED, true)
@@ -144,7 +165,7 @@ object VoiceBridge {
         // itself (quiet / safe step) get through; the rest wait for quiet.
         // The ears stay open now, so this is what keeps a sentence the app
         // is saying from being acted on as a command.
-        val letThrough = aboutSafe
+        val letThrough = isSafeProduct
         val speakingNow = service.isSpeaking()
         if (speakingNow && !letThrough) return false
 
@@ -221,8 +242,8 @@ object VoiceBridge {
             // "Read aloud on/off": toggle the continuous describe-within-2m feature.
             has("read", "aloud") || has("dictate") ||
                 (has("read") && has("aloud")) -> {
-                val turnOn = words.any { it in ON_WORDS } && !words.any { it in OFF_WORDS }
-                val turnOff = words.any { it in OFF_WORDS } && !words.any { it in ON_WORDS }
+                val turnOn = words.any { it in TURN_ON_WORDS } && !words.any { it in TURN_OFF_WORDS }
+                val turnOff = words.any { it in TURN_OFF_WORDS } && !words.any { it in TURN_ON_WORDS }
                 val toggle = !turnOn && !turnOff
                 val next = when {
                     turnOn -> true
@@ -322,7 +343,15 @@ object VoiceBridge {
 
     /** One of these alone means "be quiet and stop acting on the room". */
     private val QUIET_WORDS =
-        setOf("stop", "quiet", "silence", "shut", "enough", "pause", "mute", "hush", "shush")
+        setOf("quiet", "silence", "shut", "enough", "pause", "mute", "hush", "shush")
+
+    /** Words that turn SafeStep off: "off", "disable", "shut down", etc. */
+    private val TURN_OFF_WORDS =
+        setOf("off", "disable", "deactivate", "shut", "close", "cancel")
+
+    /** Words that turn SafeStep on: "on", "enable", "activate", etc. */
+    private val TURN_ON_WORDS =
+        setOf("on", "enable", "activate", "resume", "run", "begin", "start")
 
     private val YES_WORDS = setOf(
         "yes", "yeah", "yep", "ok", "okay", "sure", "confirm", "correct",
@@ -333,10 +362,4 @@ object VoiceBridge {
         "no", "nope", "nah", "dont", "cancel", "wrong", "negative",
         "nahi", "nahin", "mat"
     )
-
-    private val ON_WORDS =
-        setOf("on", "start", "enable", "activate", "resume", "run", "begin")
-
-    private val OFF_WORDS =
-        setOf("off", "stop", "disable", "pause", "shut", "close", "cancel")
 }

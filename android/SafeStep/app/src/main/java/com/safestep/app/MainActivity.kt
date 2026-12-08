@@ -873,7 +873,7 @@ class MainActivity : Activity() {
         setSwitch(R.id.swSafetyVib, prefs.getBool(Prefs.VIB_SAFETY, true))
         setSwitch(R.id.swVoiceBattery, prefs.getBool(Prefs.VOICE_BATTERY, true))
         setSwitch(R.id.swCameraOn, prefs.getBool(Prefs.CAMERA_ON, true))
-        setSwitch(R.id.swDictate, prefs.getBool(Prefs.DICTATE, true))
+        setSwitch(R.id.swDictate, prefs.getBool(Prefs.DICTATE, false))
         setSwitch(R.id.swCloudEye, prefs.getBool(Prefs.CLOUD_ON, true))
         setSwitch(R.id.swSafeStepOn, prefs.getBool(Prefs.SAFESTEP_ON, true))
         setSwitch(R.id.swSmartLearn, prefs.getBool(Prefs.SMART_LEARN, true))

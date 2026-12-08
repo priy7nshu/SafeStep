@@ -469,9 +469,8 @@ object I18n {
         "One moment." to p("एक क्षण।", "এক মুহূর্ত।"),
         "In a call. Voice paused." to
             p("कॉल चल रही है। आवाज़ रुकी है।", "কল চলছে। কণ্ঠ থেমে আছে।"),
-        "I did not understand that. Say, help, to hear the commands." to
-            p("मैं समझा नहीं। आदेश सुनने के लिए, help, कहें।",
-              "আমি বুঝিনি। কমান্ড শুনতে, help, বলুন।"),
+        "I did not understand that." to
+            p("मैं समझा नहीं।", "আমি বুঝিনি।"),
         "The glasses are already connected." to
             p("चश्मा पहले से जुड़ा है।", "চশমা আগেই যুক্ত আছে।"),
         "Nothing changed." to p("कुछ नहीं बदला।", "কিছুই বদলায়নি।"),
@@ -679,7 +678,6 @@ object I18n {
         "बैटरी" to "battery",
         "नक्शा" to "map",
         "मैप" to "map",
-        "मदद" to "help",
         "सामने" to "front",
         "आगे" to "ahead",
         "बाईं" to "left",
@@ -733,7 +731,6 @@ object I18n {
         "চশমা" to "glasses",
         "ব্যাটারি" to "battery",
         "ম্যাপ" to "map",
-        "সাহায্য" to "help",
         "সামনে" to "front",
         "এগিয়ে" to "ahead",
         "বাঁ" to "left",

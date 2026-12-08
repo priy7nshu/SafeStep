@@ -2378,34 +2378,6 @@ class MainActivity : Activity() {
                 return true
             }
 
-            has("ai", "on") || has("assistant", "on") || has("gemini", "on") ||
-                has("understand", "on") || has("ai", "enable") ||
-                has("turn", "on", "ai") -> {
-                askAiOn()
-                return true
-            }
-
-            has("ai", "off") || has("assistant", "off") || has("gemini", "off") ||
-                has("understand", "off") || has("ai", "disable") ||
-                has("turn", "off", "ai") -> {
-                askAiOff()
-                return true
-            }
-
-            has("help") || has("commands") || has("instructions") ||
-                (has("what") && has("say")) -> {
-                speak(
-                    "You can say: where am I. What is in front of me. Where should I go. " +
-                        "Navigate to, and a place. Change destination to, and a place. " +
-                        "Start walking. Stop walking. Show the map. Camera on. Camera off. " +
-                        "Battery. Connect the glasses. Cancel destination. Settings. " +
-                        "AI on. AI off. Safe step off. Turn off the app. " +
-                        "Say stop to make me quiet, and start to wake me. " +
-                        "Say, voice off, to silence every spoken word."
-                )
-                return true
-            }
-
             has("take", "me", "to") || has("go", "to") || has("navigate") ||
                 has("destination") || has("directions") -> {
                 val place = placeFrom(said)
@@ -2633,7 +2605,7 @@ class MainActivity : Activity() {
                 }
             }
 
-            else -> speak("I did not understand that. Say, help, to hear the commands.")
+            else -> speak("I did not understand that.")
         }
     }
 

@@ -275,15 +275,11 @@ class SafetyBrain(
         if (now - lastFrameAt < 320) return
         lastFrameAt = now
 
-        // Keep only the things SafeStep actually warns about. A detector that
-        // says "toothbrush" or "trolley" only adds noise to the screen: every
-        // warning is about vehicles, people, animals, room obstacles and the
-        // things the Google eye finds (walls, steps, potholes, lights).
-        val seen = if (detectorReady) {
-            detector.detect(bitmap).filter { isWatched(it.label) }
-        } else {
-            emptyList()
-        }
+        // The detector's full list is kept, because the read-aloud names
+        // every object in reach. What may buzz or warn is a narrower set: a
+        // "toothbrush" on a shelf is worth saying, never worth a warning.
+        val detections = if (detectorReady) detector.detect(bitmap) else emptyList()
+        val seen = detections.filter { isWatched(it.label) }
 
         // Nothing recognised, but the picture is one even, featureless
         // surface: that is a wall. The phone model was never taught walls,
@@ -296,7 +292,7 @@ class SafetyBrain(
         cautionFor(hazards, now)
         reportSeen(hazards, now)
         reportMarks(hazards, now)
-        dictate(hazards, now)
+        dictate(if (wall != null) detections + wall else detections, now)
         keepBuzzing(now)
 
         if (prefs.getBool(Prefs.CLOUD_ON, true)) maybeAskGoogle(bitmap, now)
@@ -1080,34 +1076,38 @@ class SafetyBrain(
     }
 
     /**
-     * Says the important things out loud, with which way they are.
+     * Says out loud every object the camera has within two metres.
      *
-     * Only vehicles, people and animals are named: a chair or a doorway in the
-     * ear while walking is noise, not help. Each thing is named at most once
-     * every few seconds, so a parked car beside the path is not repeated at
-     * every step, and a real stop warning always speaks first.
+     * This is the wearer's own "read aloud": not only traffic, people and
+     * animals, but the chair, the doorway, the bin, the step — anything close
+     * enough to touch, whichever kind of thing it is. Each one is named with
+     * which way it is and how near. At most four are said in one breath (a
+     * fifth thing does not help, it only makes the sentence longer than the
+     * walk towards it), the same thing in the same place is not repeated
+     * sooner than a few seconds, and a real stop warning always speaks first.
      */
     private fun dictate(seen: List<ObstacleDetector.Seen>, now: Long) {
         if (!prefs.getBool(Prefs.DICTATE, false)) return
         // A danger warning is already the most useful thing to hear.
         if (now < dangerUntil) return
-        if (now - lastDictateAt < 3500L) return
+        if (now - lastDictateAt < DICTATE_LINE_MS) return
 
         val frameH = seen.firstOrNull()?.height ?: return
         if (frameH <= 0) return
 
         val said = ArrayList<String>()
+        var more = 0
         for (one in seen.sortedBy { distanceOf(it) }) {
             val label = one.label.trim().lowercase()
             if (one.width <= 0 || one.height <= 0) continue
-            if (!isImportant(label)) continue
+            if (label.isBlank() || label == "unknown") continue
             if (one.score < MIN_WARN_SCORE) continue
 
             val tall = (one.bottom - one.top).toFloat() / frameH
-            if (tall < 0.10f) continue
+            if (tall < DICTATE_SHORT) continue
 
             val metres = distanceOf(one)
-            if (metres > DICTATE_FAR) continue
+            if (metres > DICTATE_NEAR) continue
 
             val where = directionOf(one.left, one.right, one.width)
             val key = "$label|$where"
@@ -1115,21 +1115,22 @@ class SafetyBrain(
             if (now - heard < DICTATE_GAP_MS) continue
             dictatedAt[key] = now
 
+            if (said.size >= DICTATE_MAX) {
+                more++
+                continue
+            }
             said.add("${spokenName(label)} ${directionWords(where)}, ${distanceWords(metres)}")
-            if (said.size >= 2) break
         }
         if (said.isEmpty()) return
 
         lastDictateAt = now
-        val line = said.joinToString(". ") + "."
+        val line = buildString {
+            append(said.joinToString(". "))
+            append(".")
+            if (more > 0) append(" And $more more very close.")
+        }
         dictateListener?.invoke(line)
         setStatus("Camera: $line")
-    }
-
-    /** The three kinds a blind walker needs named: traffic, people, animals. */
-    private fun isImportant(raw: String): Boolean {
-        val label = raw.trim().lowercase()
-        return label == "person" || label in VEHICLES || label in ANIMALS
     }
 
     /** Which third of the picture something is in: left, straight ahead, right. */
@@ -1724,11 +1725,20 @@ class SafetyBrain(
         private const val SIDE_ALERT = 0.8f
 
         // ---- saying what the camera sees ----
-        /** Nothing further than this is worth naming out loud. */
-        private const val DICTATE_FAR = 12f
+        /** The wearer asked for everything inside arm's reach: two metres. */
+        private const val DICTATE_NEAR = 2.0f
+
+        /** One spoken line every this often, so the ear keeps up with the feet. */
+        private const val DICTATE_LINE_MS = 4000L
+
+        /** At most this many things in one sentence. */
+        private const val DICTATE_MAX = 4
+
+        /** Smaller than this in the picture, and it is not a thing in reach. */
+        private const val DICTATE_SHORT = 0.06f
 
         /** The same thing in the same place is not repeated sooner than this. */
-        private const val DICTATE_GAP_MS = 7000L
+        private const val DICTATE_GAP_MS = 6000L
 
         // ---- the chest pocket ----
         // How high the camera is carried is not a constant: it is learned

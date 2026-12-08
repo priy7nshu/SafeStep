@@ -1197,7 +1197,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:minHeight="64dp"
-                            android:text="Say what the camera sees (with direction)"
+                            android:text="Read aloud every object under 2 m (with direction)"
                             android:textColor="#FF182A1E"
                             android:textSize="16sp"
                             android:thumbTint="#FF2F7D4F"

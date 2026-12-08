@@ -1006,15 +1006,21 @@ class MainActivity : Activity() {
             loadingSwitches = true
             findViewById<Switch>(R.id.swSafeStepOn).isChecked = now
             loadingSwitches = false
-            confirmThen(
-                if (checked) "Should I turn SafeStep on?"
-                else "Should I turn SafeStep off? Nothing will buzz.",
-                onYes = { applySafetyState(checked) },
-                onNo = {
-                    applySafetyState(now, quiet = true)
-                    speakLoud(if (checked) "SafeStep stays off." else "SafeStep stays on.")
-                }
-            )
+            // Turning it on takes two answers; turning it off takes one. The
+            // road-watch is what makes the glasses speak and buzz, so a stray
+            // thumb or a misheard sentence must never start it.
+            if (checked) {
+                askSafeStepOn()
+            } else {
+                confirmThen(
+                    "Should I turn SafeStep off? Nothing will buzz.",
+                    onYes = { applySafetyState(false) },
+                    onNo = {
+                        applySafetyState(now, quiet = true)
+                        speakLoud("SafeStep stays on.")
+                    }
+                )
+            }
         }
 
         // Vibration master reaches both safety and navigation.
@@ -1959,12 +1965,36 @@ class MainActivity : Activity() {
 
     /** One tap on the dock's SafeStep button: the same switch as in Settings. */
     private fun toggleSafeStep() {
-        val on = !prefs.getBool(Prefs.SAFESTEP_ON, true)
-        loadingSwitches = true
-        setSwitch(R.id.swSafeStepOn, on)
-        loadingSwitches = false
-        applySafetyState(on)
-        updateDock()
+        if (prefs.getBool(Prefs.SAFESTEP_ON, true)) {
+            confirmThen(
+                "Should I turn SafeStep off? Nothing will buzz.",
+                onYes = { applySafetyState(false) },
+                onNo = { speakLoud("SafeStep stays on.") }
+            )
+        } else {
+            askSafeStepOn()
+        }
+    }
+
+    /**
+     * Two answers before the road-watch starts, whoever asked for it.
+     *
+     * The switch, the dock button, the voice command and the AI all arrive
+     * here, so there is one door and one pair of questions. The first says
+     * what will happen; the second exists only to catch a misheard "yes" or
+     * a hand that slipped. Nothing starts unless both answers are yes.
+     */
+    private fun askSafeStepOn() {
+        if (prefs.getBool(Prefs.SAFESTEP_ON, true)) {
+            speakLoud("SafeStep is already on.")
+            return
+        }
+        confirmTwice(
+            first = "Turn SafeStep on? The glasses will watch the road and buzz.",
+            second = "Second check. Say yes to start watching the road.",
+            onYes = { applySafetyState(true) },
+            onNo = { speakLoud("SafeStep stays off.") }
+        )
     }
 
     /** The dock always shows the state it is in, in big words. */
@@ -2071,15 +2101,28 @@ class MainActivity : Activity() {
             return true
         }
 
-        if (has("safe", "step", "off") || has("safestep", "off") ||
-            has("stop", "everything")
-        ) {
+        // Every way a sentence can name the watch, and every way it can ask
+        // for it to stop or start, so "turn on safe step", "start safe step",
+        // "enable safety" and "SafeStep on" all land on the same switch.
+        val aboutSafe = has("safe", "step") || has("safestep") || has("safety") ||
+            has("safe", "mode")
+        val wantsSafeOff = (aboutSafe &&
+            (has("off") || has("stop") || has("disable") || has("pause") ||
+                has("shut") || has("close"))) || has("stop", "everything")
+        if (wantsSafeOff) {
             if (prefs.getBool(Prefs.SAFESTEP_ON, true)) applySafetyState(false)
             else speak("SafeStep is already off.")
             return true
         }
-        if (has("safe", "step", "on") || has("safestep", "on")) {
-            applySafetyState(true)
+        // Said, tapped or guessed by the AI: the watch starts only after the
+        // same two answers. "Start safe step" used to fall through to "start
+        // listening" and quietly do the wrong thing.
+        val wantsSafeOn = aboutSafe &&
+            (has("on") || has("start") || has("enable") || has("activate") ||
+                has("resume") || has("run") || has("turn", "on"))
+        if (wantsSafeOn) {
+            if (prefs.getBool(Prefs.SAFESTEP_ON, true)) speakLoud("SafeStep is already on.")
+            else askSafeStepOn()
             return true
         }
 
@@ -2112,7 +2155,8 @@ class MainActivity : Activity() {
         when {
             // A sentence with "go" is about the place, not about where the
             // wearer is standing.
-            has("where", "am", "i") && !has("go") -> {
+            (has("where", "am", "i") || has("where", "are", "we") ||
+                has("my", "location") || has("current", "location")) && !has("go") -> {
                 showPage(2)
                 if (service != null) {
                     service.whereAmI()
@@ -2123,30 +2167,36 @@ class MainActivity : Activity() {
                 return true
             }
 
-            has("where", "go") -> {
+            has("where", "go") || has("which", "way") || has("guide", "me") -> {
                 showPage(2)
                 if (service != null) service.whereShouldIGo()
                 else speak("FootPilot is still starting. Ask again in a moment.")
                 return true
             }
 
-            has("front") || has("ahead") -> {
+            has("front") || has("ahead") || has("around", "me") ||
+                (has("what") && has("see")) || has("describe") || has("obstacle") -> {
                 speak(describeAhead())
                 return true
             }
 
-            has("start", "walking") -> {
+            has("start", "walking") || has("begin", "walking") ||
+                has("continue", "walking") || has("resume", "walking") ||
+                has("start", "navigation") -> {
                 startWalking()
                 return true
             }
 
-            has("stop", "walking") || has("stop", "navigation") -> {
+            has("stop", "walking") || has("stop", "navigation") ||
+                has("end", "walking") || has("end", "navigation") ||
+                has("pause", "walking") || has("finish", "walking") -> {
                 service?.stopNavigation()
                 speak("Walking stopped.")
                 return true
             }
 
-            has("connect", "glasses") -> {
+            has("connect", "glasses") || has("pair", "glasses") ||
+                has("find", "glasses") || has("connect", "bluetooth") -> {
                 if (svc()?.isConnected() == true) {
                     speak("The glasses are already connected.")
                 } else {
@@ -2157,7 +2207,8 @@ class MainActivity : Activity() {
                 return true
             }
 
-            has("flashlight") || has("torch") -> {
+            has("flashlight") || has("torch") || has("lamp") ||
+                has("light", "on") || has("light", "off") -> {
                 when {
                     has("off") -> setTorch(false)
                     has("on") -> setTorch(true)
@@ -2166,7 +2217,7 @@ class MainActivity : Activity() {
                 return true
             }
 
-            has("camera") -> {
+            has("camera") || has("vision") || has("watch", "road") -> {
                 when {
                     has("off") -> {
                         applyCameraSwitch(false)
@@ -2192,7 +2243,7 @@ class MainActivity : Activity() {
                 return true
             }
 
-            has("battery") -> {
+            has("battery") || has("charge") || has("power", "level") -> {
                 speakLoud(service?.batteryText() ?: "The phone battery is still being read.")
                 return true
             }
@@ -2203,19 +2254,22 @@ class MainActivity : Activity() {
                 return true
             }
 
-            has("ai", "on") || has("assistant", "on") ||
-                has("understand", "on") || has("ai", "enable") -> {
+            has("ai", "on") || has("assistant", "on") || has("gemini", "on") ||
+                has("understand", "on") || has("ai", "enable") ||
+                has("turn", "on", "ai") -> {
                 askAiOn()
                 return true
             }
 
-            has("ai", "off") || has("assistant", "off") ||
-                has("understand", "off") || has("ai", "disable") -> {
+            has("ai", "off") || has("assistant", "off") || has("gemini", "off") ||
+                has("understand", "off") || has("ai", "disable") ||
+                has("turn", "off", "ai") -> {
                 askAiOff()
                 return true
             }
 
-            has("help") || has("commands") -> {
+            has("help") || has("commands") || has("instructions") ||
+                (has("what") && has("say")) -> {
                 speak(
                     "You can say: where am I. What is in front of me. Where should I go. " +
                         "Navigate to, and a place. Change destination to, and a place. " +
@@ -2379,13 +2433,9 @@ class MainActivity : Activity() {
             "torch_on" -> setTorch(true)
             "torch_off" -> setTorch(false)
 
-            "safe_step_on" -> {
-                loadingSwitches = true
-                setSwitch(R.id.swSafeStepOn, true)
-                loadingSwitches = false
-                applySafetyState(true)
-                updateDock()
-            }
+            // The AI never turns the watch on by itself: it asks the same
+            // two questions a finger does.
+            "safe_step_on" -> askSafeStepOn()
 
             "safe_step_off" -> {
                 loadingSwitches = true
@@ -3298,7 +3348,10 @@ class MainActivity : Activity() {
 
         /** One of these alone means "be quiet and stop listening". */
         private val QUIET_WORDS =
-            setOf("stop", "quiet", "silence", "shut", "enough", "pause", "mute")
+            setOf(
+                "stop", "quiet", "silence", "shut", "enough", "pause", "mute",
+                "hush", "shush", "stopit"
+            )
 
         /** The answer to "should I …?". */
         private val YES_WORDS =

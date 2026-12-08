@@ -173,7 +173,8 @@ object VoiceBridge {
             // "Start working": start walking the current route.
             has("start", "working") || has("begin", "working") ||
                 has("start", "the", "work") || has("start", "feature") -> {
-                if (!service.isNavigating() && !service.hasDestination()) {
+                val hasDestination = service.savedDestination().isNotBlank()
+                if (!service.isNavigating() && !hasDestination) {
                     service.speakNow("No destination yet. Say, take me to, and a place first.")
                 } else {
                     service.startNavigation()

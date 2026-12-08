@@ -30,6 +30,7 @@ import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.widget.Button
+import android.widget.PopupMenu
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -1670,6 +1671,8 @@ class MainActivity : Activity() {
         }
     }
 
+
+
     /**
      * Answers a deliberate tap, even while the app has been told to be quiet.
      *
@@ -2132,8 +2135,11 @@ class MainActivity : Activity() {
         // Keep the key status line honest everywhere the AI state can change.
         updateGeminiStatus()
 
-        // The menu button just shows it is there.
+        // The menu button is always on the dock, on every page. Left and
+        // right pages are for the app's own settings; this is for the family
+        // and the sighted companion at the roadside.
         dockMenu.text = I18n.t("⋮  More")
+        dockMenu.visibility = View.VISIBLE
     }
 
     /**
@@ -2577,7 +2583,7 @@ class MainActivity : Activity() {
 
             "save_destination" -> {
                 val name = svc()?.savedDestination()
-                if (name.isBlank()) {
+                if (name.isNullOrBlank()) {
                     speakLoud("No destination is set yet. Say, take me to, and a place.")
                 } else {
                     speakLoud("Destination saved: $name.")

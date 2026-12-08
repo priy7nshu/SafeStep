@@ -90,7 +90,8 @@ object VoiceBridge {
         //   is true (safe + step) and turnOn is true (on).
         val isSafeStepProduct = has("safe", "step") || has("safestep") ||
             has("safety")
-        val isModeTalk = has("mode") && (has("safe") || has("safety"))
+        val isModeTalk = has("mode") && (has("safe") || has("safety") ||
+            has("step"))
         val isSafeProduct = isSafeStepProduct || isModeTalk
 
         // Direction words: which way the user wants to move SafeStep.
@@ -120,6 +121,39 @@ object VoiceBridge {
                     askTwice(service, prefs)
                 }
                 return true
+            }
+            // Both directions fired (e.g. "turn safe step off" — "turn" is an
+            // on-word, "off" is an off-word). The last direction word found wins,
+            // so the recogniser's ordering is not trusted: the phrase's own last
+            // direction word decides. "turn safe step off" → "off" last → off.
+            if (turnOff && turnOn) {
+                var lastOff = -1
+                var lastOn = -1
+                var idx = 0
+                for (w in words) {
+                    if (w in TURN_OFF_WORDS) lastOff = idx
+                    if (w in TURN_ON_WORDS) lastOn = idx
+                    idx++
+                }
+                if (lastOff > lastOn) {
+                    if (!prefs.getBool(Prefs.SAFESTEP_ON, true)) {
+                        service.speakNow("SafeStep is already off.")
+                    } else {
+                        prefs.setBool(Prefs.SAFESTEP_ON, false)
+                        service.setMaster(false)
+                        CameraSafetyService.stop(service)
+                        service.speakNow("SafeStep is off. Nothing will buzz.")
+                    }
+                    return true
+                }
+                if (lastOn > lastOff) {
+                    if (prefs.getBool(Prefs.SAFESTEP_ON, true)) {
+                        service.speakNow("SafeStep is already on.")
+                    } else {
+                        askTwice(service, prefs)
+                    }
+                    return true
+                }
             }
         }
 
@@ -175,33 +209,45 @@ object VoiceBridge {
 
         when {
             // "where am I", "where are we", "my location", "current location",
-            // "tell me where I am", "where I am right now".
+            // "tell me where I am", "where I am right now", "where I am now",
+            // "where am I right now", "where are we now", "where I am",
+            // "where I am right", "tell me my location", "where in the world",
+            // "where am I currently", "where are we currently".
             has("where", "am", "i") || has("where", "are", "we") ||
                 has("my", "location") || has("current", "location") ||
                 (has("tell") && has("where")) ||
-                (has("where") && has("right", "now")) -> {
+                (has("where") && has("right", "now")) ||
+                (has("where") && has("now")) || (has("where") && has("currently")) ||
+                (has("tell") && has("my") && has("location")) ||
+                (has("where") && has("world")) || (has("where") && has("am")) -> {
                 service.whereAmI()
                 return true
             }
 
             // "where should I go", "which way", "where to go", "what direction",
-            // "which way should I go", "where do I go".
+            // "which way should I go", "where do I go", "where to", "which way to go",
+            // "where I should go", "in which direction", "which direction".
             has("where", "go") || has("which", "way") ||
                 (has("where") && has("go")) || (has("what") && has("direction")) ||
                 (has("which") && has("way") && has("go")) ||
-                (has("where") && has("do") && has("go")) -> {
+                (has("where") && has("do") && has("go")) ||
+                (has("where") && has("to")) || (has("which") && has("way") && has("to")) ||
+                (has("where") && has("should") && has("go")) ||
+                (has("in") && has("direction")) || (has("which") && has("direction")) -> {
                 service.whereShouldIGo()
                 return true
             }
 
             // "what is in front of me", "what is ahead", "describe what you see",
-            // "what can you see", "around me", "in front".
-            // "front" alone is too broad (it can appear in other sentences), so
-            // require it with a verb or a sight word.
+            // "what can you see", "around me", "in front", "what do you see",
+            // "what is around me", "describe what is ahead", "see what is",
+            // "what is in front", "tell me what is in front".
             (has("what") && has("front")) || (has("what") && has("ahead")) ||
                 (has("what") && has("see")) || (has("describe")) ||
                 (has("around") && has("me")) || (has("in") && has("front")) ||
-                (has("ahead") && has("me")) -> {
+                (has("ahead") && has("me")) || (has("see") && has("what")) ||
+                (has("around") && has("what")) || (has("tell") && has("what") && has("front")) ||
+                (has("describe") && has("ahead")) -> {
                 val cam = CameraSafetyService.get()
                 service.speakNow(
                     if (cam == null) "The camera is not watching right now."
@@ -233,13 +279,20 @@ object VoiceBridge {
 
             // "Start working": start walking the current route.
             // Also "navigate to", "take me to", "go to", "walk to",
-            // "start walking", "begin walking".
+            // "start walking", "begin walking", "navigate", "take me",
+            // "drive me", "lead me", "guide me", "start route", "start nav".
             has("start", "working") || has("begin", "working") ||
                 has("start", "the", "work") || has("start", "feature") ||
                 (has("navigate") && has("to")) || (has("start") && has("walking")) ||
                 (has("begin") && has("walking")) ||
                 (has("take") && has("me")) ||
-                (has("go") && has("to")) -> {
+                (has("go") && has("to")) ||
+                (has("navigate") && !has("where") && !has("which") && !has("what")) ||
+                (has("walk") && has("to")) ||
+                (has("drive") && has("me")) || (has("lead") && has("me")) ||
+                (has("guide") && has("me")) || (has("start") && has("route")) ||
+                (has("start") && has("nav")) || (has("begin") && has("route")) ||
+                (has("begin") && has("nav")) -> {
                 val hasDestination = service.savedDestination().isNotBlank()
                 if (!service.isNavigating() && !hasDestination) {
                     service.speakNow("No destination yet. Say, take me to, and a place first.")
@@ -355,11 +408,12 @@ object VoiceBridge {
 
     /** Words that turn SafeStep off: "off", "disable", "shut down", etc. */
     private val TURN_OFF_WORDS =
-        setOf("off", "disable", "deactivate", "shut", "close", "cancel")
+        setOf("off", "disable", "deactivate", "shut", "close", "cancel",
+            "stop", "kill", "exit", "finish", "end", "over")
 
     /** Words that turn SafeStep on: "on", "enable", "activate", etc. */
     private val TURN_ON_WORDS =
-        setOf("on", "enable", "activate", "resume", "run", "begin", "start")
+        setOf("on", "enable", "activate", "resume", "run", "begin", "start", "turn")
 
     private val YES_WORDS = setOf(
         "yes", "yeah", "yep", "ok", "okay", "sure", "confirm", "correct",

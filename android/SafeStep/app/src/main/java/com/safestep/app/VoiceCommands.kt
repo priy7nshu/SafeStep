@@ -49,6 +49,19 @@ class VoiceCommands(
 
     private val restart = Runnable { begin() }
 
+    /**
+     * A request that never answers is the reason the ears seem to die: the
+     * recogniser reports nothing, so nothing asks it to listen again. When
+     * this fires, the request is thrown away and a fresh one starts.
+     */
+    private val watchdog = Runnable {
+        if (listening) {
+            Log.w(TAG, "The recogniser went quiet; listening again")
+            cancelListening()
+            restartSoon(300L)
+        }
+    }
+
     fun isAvailable(): Boolean = try {
         SpeechRecognizer.isRecognitionAvailable(context)
     } catch (e: Exception) {
@@ -167,6 +180,10 @@ class VoiceCommands(
         listening = true
         try {
             engine.startListening(intent)
+            // A listen that never reports back would leave the ears shut for
+            // ever; this makes sure one is always on its way.
+            main.removeCallbacks(watchdog)
+            main.postDelayed(watchdog, WATCHDOG_MS)
         } catch (e: Exception) {
             Log.w(TAG, "Could not start listening", e)
             listening = false
@@ -176,13 +193,15 @@ class VoiceCommands(
 
     /** Stop the current listen without ending the session. */
     private fun cancelListening() {
-        val engine = recognizer ?: return
         listening = false
+        main.removeCallbacks(watchdog)
+        val engine = recognizer ?: return
         runCatching { engine.cancel() }
         endRecognizer()
     }
 
     private fun endRecognizer() {
+        main.removeCallbacks(watchdog)
         val engine = recognizer ?: return
         recognizer = null
         listening = false
@@ -215,7 +234,9 @@ class VoiceCommands(
         override fun onBufferReceived(buffer: ByteArray?) {}
 
         override fun onEndOfSpeech() {
-            listening = false
+            // The words are still being worked out, so the request is still
+            // in flight: it ends in onResults or onError, and the watchdog
+            // covers a phone that sends neither.
         }
 
         override fun onError(error: Int) {
@@ -292,6 +313,9 @@ class VoiceCommands(
 
     companion object {
         private const val TAG = "SafeStepEars"
+
+        /** Longer than any listen should take, short enough to feel alive. */
+        private const val WATCHDOG_MS = 10_000L
 
         /** "en-IN", "hi-IN" or "bn-IN", from the language chosen in the app. */
         val LANGUAGE: String get() = I18n.speechTag()

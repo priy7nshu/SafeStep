@@ -1094,10 +1094,14 @@ class SafetyBrain(
         val frameH = seen.firstOrNull()?.height ?: return
         if (frameH <= 0) return
 
-        // Separate into priority groups: dangerous things first.
+        // Separate into priority groups: people and animals first — they move
+        // and can step into the path. Then fence, then wall. Everything else
+        // is still named (the wearer asked for it) but only after the things
+        // that can hurt.
+        val peopleLike = mutableListOf<ObstacleDetector.Seen>()
+        val animalLike = mutableListOf<ObstacleDetector.Seen>()
         val fenceLike = mutableListOf<ObstacleDetector.Seen>()
         val wallLike = mutableListOf<ObstacleDetector.Seen>()
-        val animalLike = mutableListOf<ObstacleDetector.Seen>()
         val other = mutableListOf<ObstacleDetector.Seen>()
 
         for (one in seen) {
@@ -1113,15 +1117,17 @@ class SafetyBrain(
             if (metres > DICTATE_NEAR) continue
 
             when {
+                label == "person" -> peopleLike.add(one)
+                label in ANIMALS -> animalLike.add(one)
                 label == "fence" -> fenceLike.add(one)
                 label == "wall" -> wallLike.add(one)
-                label in ANIMALS -> animalLike.add(one)
                 else -> other.add(one)
             }
         }
 
-        // Sort each group by distance (closest first).
-        val priority = listOf(fenceLike, wallLike, animalLike, other)
+        // People and animals first (they move), then fence, then wall, then
+        // everything else. Closest within each group first.
+        val priority = listOf(peopleLike, animalLike, fenceLike, wallLike, other)
             .map { it.sortedBy { distanceOf(it) } }
             .filter { it.isNotEmpty() }
 

@@ -104,6 +104,7 @@ class MainActivity : Activity() {
     private lateinit var dockAhead: Button
     private lateinit var dockWhere: Button
     private lateinit var dockGo: Button
+    private lateinit var dockMenu: Button
 
     private lateinit var navHome: View
     private lateinit var navSafe: View
@@ -191,10 +192,11 @@ class MainActivity : Activity() {
         // English, Hindi or Bangla, before anything speaks or listens.
         I18n.load(prefs)
 
-        // The ears remember the wearer's own choice. Finding the microphone
-        // button after every single launch is not something a blind user
-        // should have to do; the microphone still closes with the screen, so
-        // a pocket or a bus ride is still never heard.
+        // The microphone is always on once the wearer has opened it once.
+        // Nothing in the room is heard until the mic has been opened — by the
+        // dock button, the shortcut, or tapping the big mic button — but once
+        // opened it stays open for the next launch. There is no start/stop to
+        // find: the ears come back on their own every time they close.
         micOpened = prefs.getBool(Prefs.MIC_OPEN, false)
         // Four shakes or the volume pair (or a deliberate tap on the icon)
         // open this screen after the app has gone to sleep.
@@ -404,9 +406,11 @@ class MainActivity : Activity() {
         // take the real state from the speaker instead of a stale flag.
         appSpeaking = svc()?.isSpeaking() == true || fallbackVoice?.speaking == true
         val listening = prefs.getBool(Prefs.VOICE_COMMANDS, true)
-        // Opening the app does not open the microphone. It waits until the
-        // wearer asks for it, so a pocket conversation or a bus ride is never
-        // heard by mistake.
+        // The microphone is always on once the wearer has opened it once.
+        // Nothing in the room is heard until the mic has been opened — by the
+        // dock button, the shortcut, or tapping the big mic button — but once
+        // opened it stays open for the next launch. There is no start/stop to
+        // find: the ears come back on their own every time they close.
         if (listening && micOpened && !voiceAllOff()) voiceCommands?.start()
         else voiceCommands?.stop()
         // A sentence still being spoken keeps the ears shut until it ends.
@@ -417,7 +421,7 @@ class MainActivity : Activity() {
             voiceAllOff() -> I18n.t("Voice is off.")
             !listening -> "Say-commands are off. Turn them on below."
             prefs.getBool(Prefs.LISTEN_PAUSED, false) ->
-                "Paused. Tap 🎤 Start to wake me."
+                "Paused. Say start to wake me."
             !micOpened -> "Microphone is off. Tap 🎤 Start to talk."
             else -> voiceStatus.text
         }
@@ -738,9 +742,12 @@ class MainActivity : Activity() {
             showPage(2)
             service.whereAmI()
             if (!service.isConnected()) service.connect()
-            // Both volume keys mean "talk to me": the ears may open now.
+            // Both volume keys mean "talk to me": the microphone opens now
+            // and stays open for the next launch.
             setMicOpened(true)
+            prefs.setBool(Prefs.LISTEN_PAUSED, false)
             updateDock()
+            updateListenButton()
             voiceCommands?.listenNow()
             return
         }
@@ -864,7 +871,7 @@ class MainActivity : Activity() {
         setSwitch(R.id.swSafetyVib, prefs.getBool(Prefs.VIB_SAFETY, true))
         setSwitch(R.id.swVoiceBattery, prefs.getBool(Prefs.VOICE_BATTERY, true))
         setSwitch(R.id.swCameraOn, prefs.getBool(Prefs.CAMERA_ON, true))
-        setSwitch(R.id.swDictate, prefs.getBool(Prefs.DICTATE, false))
+        setSwitch(R.id.swDictate, prefs.getBool(Prefs.DICTATE, true))
         setSwitch(R.id.swCloudEye, prefs.getBool(Prefs.CLOUD_ON, true))
         setSwitch(R.id.swSafeStepOn, prefs.getBool(Prefs.SAFESTEP_ON, true))
         setSwitch(R.id.swSmartLearn, prefs.getBool(Prefs.SMART_LEARN, true))
@@ -1459,9 +1466,11 @@ class MainActivity : Activity() {
         if (voiceAllOff()) return
         if (!prefs.getBool(Prefs.VOICE_COMMANDS, true)) return
         // The wearer shook the phone or pressed both volume keys: that is an
-        // explicit "talk to me", so the ears may open now.
+        // explicit "talk to me", so the ears open now and stay open.
         setMicOpened(true)
+        prefs.setBool(Prefs.LISTEN_PAUSED, false)
         updateDock()
+        updateListenButton()
         voiceCommands?.listenNow()
         speak(
             "SafeStep is open. Say, where am I. Or say, what is in front of me. " +
@@ -1535,7 +1544,7 @@ class MainActivity : Activity() {
                 voiceAllOff() -> "🔇  VOICE IS OFF"
                 prefs.getBool(Prefs.LISTEN_PAUSED, false) -> "▶  START LISTENING"
                 !micOpened -> "🎤  START LISTENING"
-                else -> "⏸  STOP LISTENING"
+                else -> "🎤  LISTENING"
             }
         )
     }
@@ -1584,6 +1593,80 @@ class MainActivity : Activity() {
                 resumeListening(announce = false)
             }
             speakLoud("Map open. Say, navigate to, and the place. Or tap the map.")
+        }
+
+        // Quick menu: turn any feature on or off with a tap. Both voice and
+        // the sighted companion can use it.
+        dockMenu.setOnClickListener { view ->
+            PopupMenu(this, view).apply {
+                menuInflater.inflate(R.menu.menu_quick, menu)
+                setOnMenuItemClickListener { item ->
+                    when (item.itemId) {
+                        R.id.menu_safe_step -> {
+                            if (prefs.getBool(Prefs.SAFESTEP_ON, true)) {
+                                confirmThen(
+                                    "Should I turn SafeStep off? Nothing will buzz.",
+                                    onYes = { applySafetyState(false) },
+                                    onNo = { speakLoud("SafeStep stays on.") }
+                                )
+                            } else {
+                                askSafeStepOn()
+                            }
+                            true
+                        }
+                        R.id.menu_camera -> {
+                            val now = prefs.getBool(Prefs.CAMERA_ON, true)
+                            askCamera(!now)
+                            true
+                        }
+                        R.id.menu_voice -> {
+                            val now = prefs.getBool(Prefs.VOICE_SAFETY, true)
+                            prefs.setBool(Prefs.VOICE_SAFETY, !now)
+                            setSwitch(R.id.swSafetyVoice, !now)
+                            speakLoud(
+                                if (!now) "Voice warnings off. The glasses still buzz."
+                                else "Voice warnings on."
+                            )
+                            true
+                        }
+                        R.id.menu_dictate -> {
+                            val now = prefs.getBool(Prefs.DICTATE, true)
+                            prefs.setBool(Prefs.DICTATE, !now)
+                            setSwitch(R.id.swDictate, !now)
+                            speakLoud(
+                                if (!now) "Read aloud off."
+                                else "Read aloud on. Everything within two metres is named."
+                            )
+                            true
+                        }
+                        R.id.menu_nav_voice -> {
+                            val now = prefs.getBool(Prefs.VOICE_NAV, true)
+                            prefs.setBool(Prefs.VOICE_NAV, !now)
+                            setSwitch(R.id.swNavVoice, !now)
+                            speakLoud(
+                                if (!now) "Navigation voice off."
+                                else "Navigation voice on."
+                            )
+                            true
+                        }
+                        R.id.menu_nav_vibrate -> {
+                            val now = prefs.getBool(Prefs.VIB_NAV, true)
+                            prefs.setBool(Prefs.VIB_NAV, !now)
+                            setSwitch(R.id.swNavVib, !now)
+                            speakLoud(
+                                if (!now) "Navigation buzz off."
+                                else "Navigation buzz on."
+                            )
+                            true
+                        }
+                        R.id.menu_ai -> {
+                            if (aiEnabled()) askAiOff() else askAiOn()
+                            true
+                        }
+                        else -> false
+                    }
+                }
+            }.show()
         }
     }
 
@@ -2048,6 +2131,9 @@ class MainActivity : Activity() {
 
         // Keep the key status line honest everywhere the AI state can change.
         updateGeminiStatus()
+
+        // The menu button just shows it is there.
+        dockMenu.text = I18n.t("⋮  More")
     }
 
     /**
@@ -2407,6 +2493,7 @@ class MainActivity : Activity() {
                 "Turn the camera off? The road will not be watched."
             "stop_walking" -> "Stop walking navigation?"
             "cancel_destination" -> "Cancel the destination and stop walking?"
+            "save_destination" -> "Save this destination in memory?"
             "ai_off" -> "Turn the AI assistant off? Only the fixed commands will work."
             "start_walking" ->
                 prefs.getString(Prefs.DESTINATION, "").takeIf { it.isNotBlank() }
@@ -2486,6 +2573,15 @@ class MainActivity : Activity() {
                 destinationText.text = I18n.t("Nothing chosen yet")
                 updateWalkUi(false)
                 speakLoud("Destination cancelled.")
+            }
+
+            "save_destination" -> {
+                val name = svc()?.savedDestination()
+                if (name.isBlank()) {
+                    speakLoud("No destination is set yet. Say, take me to, and a place.")
+                } else {
+                    speakLoud("Destination saved: $name.")
+                }
             }
 
             "ai_on" -> {

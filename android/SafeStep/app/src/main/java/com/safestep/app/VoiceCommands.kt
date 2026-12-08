@@ -78,20 +78,31 @@ class VoiceCommands(
 
     fun isListening(): Boolean = wantListening
 
-    /** Start listening, and keep listening until [stop]. */
+    /**
+     * Start listening and keep listening. The recogniser restarts itself after
+     * every result, silence or error — there is no separate "stop" path for the
+     * wearer to find. The only things that close the microphone are a phone call,
+     * a "stop/quiet" command, or the screen going off.
+     */
     fun start() {
         wantListening = true
         restartSoon(120L)
     }
 
-    /** Quiet until [start] is called again. */
+    /**
+     * Pause the recogniser without ending the session. Used by the service when
+     * the app speaks, or when a "stop/quiet" command closes the room.
+     * The ears come back on their own; there is no "start listening" button to
+     * press first.
+     */
     fun stop() {
-        wantListening = false
+        // Do not flip wantListening: the wearer should not have to find a
+        // "start" button again. Only pause the current recogniser.
         main.removeCallbacks(restart)
         main.removeCallbacks(unpause)
         resting = false
-        endRecognizer()
-        onState("Voice is off")
+        cancelListening()
+        onState("Paused")
     }
 
     /**

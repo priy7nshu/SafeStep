@@ -86,6 +86,8 @@ class FootPilot(
     private var totalMeters: Int = 0
     private var stepIndex: Int = 0
     private var announcedApproach: Boolean = false
+    private var announcedAt20: Boolean = false
+    private var announcedAt10: Boolean = false
     private var navigating: Boolean = false
     private var lastRecalcAt: Long = 0L
     private var lastAnnouncedBucket: Int = -1
@@ -333,6 +335,8 @@ class FootPilot(
         routePoints = ArrayList()
         stepIndex = 0
         announcedApproach = false
+        announcedAt20 = false
+        announcedAt10 = false
         lastAnnouncedBucket = -1
         lastRecalcAt = 0L
         lastMoveAt = System.currentTimeMillis()
@@ -869,6 +873,8 @@ class FootPilot(
             stepIndex++
             lastDistToStep = -1f
             announcedApproach = false
+            announcedAt20 = false
+            announcedAt10 = false
             lastNearAt = 0L
             if (stepIndex >= steps.size) {
                 arrived()
@@ -887,6 +893,20 @@ class FootPilot(
             announcedApproach = true
             cb.navBuzz(if (target.side < 0) "AL" else "AR", 600)
             guide("Turn $side in ${roundToTen(dist)} metres.")
+        }
+
+        // At about 20 metres: one short buzz on the side and a voice hint.
+        if (target.side != 0 && !announcedAt20 && dist < 22f && dist >= 18f) {
+            announcedAt20 = true
+            cb.navBuzz(if (target.side < 0) "AL" else "AR", 700)
+            guide("Turn $side in about 20 metres.")
+        }
+
+        // At about 10 metres: a longer buzz on the side and a clear voice hint.
+        if (target.side != 0 && !announcedAt10 && dist < 12f && dist >= 8f) {
+            announcedAt10 = true
+            cb.navBuzz(if (target.side < 0) "AL" else "AR", 1200)
+            guide("Turn $side in about 10 metres.")
         }
 
         // Getting close: say it once more, clearly, at about ten metres.
@@ -912,6 +932,8 @@ class FootPilot(
             stepIndex++
             lastDistToStep = -1f
             announcedApproach = false
+            announcedAt20 = false
+            announcedAt10 = false
             lastNearAt = 0L
             if (stepIndex >= steps.size) {
                 arrived()

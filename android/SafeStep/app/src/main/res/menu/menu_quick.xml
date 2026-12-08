@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/menu_safe_step"
+        android:title="SafeStep on / off" />
+    <item
+        android:id="@+id/menu_camera"
+        android:title="Camera on / off" />
+    <item
+        android:id="@+id/menu_voice"
+        android:title="Voice warnings on / off" />
+    <item
+        android:id="@+id/menu_dictate"
+        android:title="Read aloud on / off" />
+    <item
+        android:id="@+id/menu_nav_voice"
+        android:title="Navigation voice on / off" />
+    <item
+        android:id="@+id/menu_nav_vibrate"
+        android:title="Navigation buzz on / off" />
+    <item
+        android:id="@+id/menu_ai"
+        android:title="AI assistant on / off" />
+</menu>

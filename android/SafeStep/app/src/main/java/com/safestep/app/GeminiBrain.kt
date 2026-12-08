@@ -41,6 +41,7 @@ object GeminiBrain {
         "safe_step_on",
         "safe_step_off",
         "cancel_destination",
+        "save_destination",
         "ai_on",
         "ai_off",
         "app_off",
@@ -181,7 +182,8 @@ object GeminiBrain {
         torch_off         flashlight off
         safe_step_on      turn the whole SafeStep system on
         safe_step_off     turn the whole SafeStep system off
-        cancel_destination stop the walk and forget the chosen place
+                cancel_destination     stop the walk and forget the chosen place
+        save_destination      save the current destination in memory
         ai_on             turn the AI assistant on
         ai_off            turn the AI assistant off
         app_off           turn the whole app off; it will ask twice first

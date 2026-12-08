@@ -140,12 +140,45 @@ object VoiceBridge {
             }
 
             has("front") || has("ahead") || has("describe") || has("around", "me") ||
-                (has("what") && has("see")) -> {
+                (has("what") && has("see")) || has("in", "front") -> {
                 val cam = CameraSafetyService.get()
                 service.speakNow(
                     if (cam == null) "The camera is not watching right now."
                     else cam.describeAhead()
                 )
+                return true
+            }
+
+            // "Save my destination": remember the place that is currently set.
+            has("save", "destination") || has("save", "my", "destination") ||
+                has("remember", "this", "place") || has("mark", "this", "place") -> {
+                val name = service.savedDestination()
+                if (name.isBlank()) {
+                    service.speakNow("No destination is set yet. Say, take me to, and a place.")
+                } else {
+                    service.speakNow("Destination saved: $name.")
+                }
+                return true
+            }
+
+            // "Cancel my destination": stop walking and forget the place.
+            has("cancel", "my", "destination") || has("clear", "my", "destination") ||
+                has("forget", "this", "place") || has("change", "destination") -> {
+                service.stopNavigation()
+                service.clearDestination()
+                service.speakNow("Destination cancelled. Nothing is chosen now.")
+                return true
+            }
+
+            // "Start working": start walking the current route.
+            has("start", "working") || has("begin", "working") ||
+                has("start", "the", "work") || has("start", "feature") -> {
+                if (!service.isNavigating() && !service.hasDestination()) {
+                    service.speakNow("No destination yet. Say, take me to, and a place first.")
+                } else {
+                    service.startNavigation()
+                    service.speakNow("Working. Walk started.")
+                }
                 return true
             }
 

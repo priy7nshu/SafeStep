@@ -1573,6 +1573,21 @@
                 android:orientation="horizontal">
 
                 <Button
+                    android:id="@+id/dockMenu"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_margin="3dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_btn_ghost"
+                    android:contentDescription="Quick menu: turn features on or off"
+                    android:minHeight="62dp"
+                    android:text="⋮  More"
+                    android:textAllCaps="false"
+                    android:textColor="#FF20583A"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <Button
                     android:id="@+id/dockAhead"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"

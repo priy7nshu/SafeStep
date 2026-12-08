@@ -1081,13 +1081,12 @@ class SafetyBrain(
      * This is the wearer's own "read aloud": not only traffic, people and
      * animals, but the chair, the doorway, the bin, the step — anything close
      * enough to touch, whichever kind of thing it is. Each one is named with
-     * which way it is and how near. At most four are said in one breath (a
-     * fifth thing does not help, it only makes the sentence longer than the
-     * walk towards it), the same thing in the same place is not repeated
-     * sooner than a few seconds, and a real stop warning always speaks first.
+     * which way it is and how near. At most six are said in one breath, the
+     * same thing in the same place is not repeated sooner than a couple of
+     * seconds, and a real stop warning always speaks first.
      */
     private fun dictate(seen: List<ObstacleDetector.Seen>, now: Long) {
-        if (!prefs.getBool(Prefs.DICTATE, false)) return
+        if (!prefs.getBool(Prefs.DICTATE, true)) return
         // A danger warning is already the most useful thing to hear.
         if (now < dangerUntil) return
         if (now - lastDictateAt < DICTATE_LINE_MS) return
@@ -1101,7 +1100,9 @@ class SafetyBrain(
             val label = one.label.trim().lowercase()
             if (one.width <= 0 || one.height <= 0) continue
             if (label.isBlank() || label == "unknown") continue
-            if (one.score < MIN_WARN_SCORE) continue
+            // Read aloud uses a lower score threshold than warnings: naming a
+            // thing is not the same as warning about it.
+            if (one.score < DICTATE_SCORE_MIN) continue
 
             val tall = (one.bottom - one.top).toFloat() / frameH
             if (tall < DICTATE_SHORT) continue
@@ -1732,13 +1733,16 @@ class SafetyBrain(
         private const val DICTATE_LINE_MS = 4000L
 
         /** At most this many things in one sentence. */
-        private const val DICTATE_MAX = 4
+        private const val DICTATE_MAX = 6
 
         /** Smaller than this in the picture, and it is not a thing in reach. */
-        private const val DICTATE_SHORT = 0.06f
+        private const val DICTATE_SHORT = 0.04f
 
         /** The same thing in the same place is not repeated sooner than this. */
-        private const val DICTATE_GAP_MS = 6000L
+        private const val DICTATE_GAP_MS = 4000L
+
+        /** Minimum score for a thing to be named in the read-aloud. */
+        private const val DICTATE_SCORE_MIN = 0.20f
 
         // ---- the chest pocket ----
         // How high the camera is carried is not a constant: it is learned

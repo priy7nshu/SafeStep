@@ -61,6 +61,20 @@
         android:name="android.hardware.camera.any"
         android:required="false" />
 
+    <!-- Android 11 and newer hide other apps' services from this app unless
+         they are named here. Without the RecognitionService line the phone's
+         speech recogniser looks like it does not exist, so the ears never open
+         and the app can only say "voice commands are not available". Without
+         the TTS line the voice engine cannot be found either. -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"

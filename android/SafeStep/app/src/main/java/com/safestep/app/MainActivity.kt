@@ -1975,16 +1975,23 @@ class MainActivity : Activity() {
 
         // Second lock against the app answering itself: a word caught in the
         // moment the microphone was closing is still the app's own voice.
-        if (appSpeaking) return false
-
         fun has(vararg wanted: String) = wanted.all { it in words }
 
         val service = svc()
-
-        // The app's own voice is not a command. The ears stay open while it
-        // talks, so a phrase that is part of what it just said is ignored —
-        // except the quiet words, which must work at any moment.
         val asksForQuiet = words.any { it in QUIET_WORDS }
+
+        // Second lock against the app answering itself: a word caught in the
+        // moment the microphone was closing is still the app's own voice.
+        // The speaker itself is asked, not a remembered flag: a cached
+        // "speaking" left behind by a lost text-to-speech callback used to
+        // swallow every command for the rest of the walk. "Stop" is let
+        // through even then, because that is the word that ends a sentence.
+        val speakingNow = service?.isSpeaking() == true || fallbackVoice?.speaking == true
+        if (speakingNow && !asksForQuiet) return false
+
+        // The ears stay open while the app talks, so a phrase that is part of
+        // what it just said is ignored — except the quiet words, which must
+        // work at any moment.
         val spoken = service?.lastSpoken()?.lowercase(Locale.US)
             ?.replace(Regex("[^\\p{L}\\p{M}0-9]+"), " ")
             ?.trim()

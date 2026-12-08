@@ -49,6 +49,14 @@ class VoiceCommands(
 
     private val restart = Runnable { begin() }
 
+    /** The end of the longest rest allowed, so the ears always come back. */
+    private val unpause = Runnable {
+        if (resting) {
+            Log.w(TAG, "Still marked as speaking; listening again anyway")
+            resume()
+        }
+    }
+
     /**
      * A request that never answers is the reason the ears seem to die: the
      * recogniser reports nothing, so nothing asks it to listen again. When
@@ -80,14 +88,25 @@ class VoiceCommands(
     fun stop() {
         wantListening = false
         main.removeCallbacks(restart)
+        main.removeCallbacks(unpause)
+        resting = false
         endRecognizer()
         onState("Voice is off")
     }
 
-    /** The app started talking: close the ears for a moment. */
+    /**
+     * The app started talking: close the ears for a moment.
+     *
+     * It is a moment, not for ever: if the "finished talking" signal is lost
+     * (a TTS engine that never reports a sentence done, a Bluetooth dropout)
+     * the ears open again on their own after [MAX_REST_MS]. A microphone that
+     * never came back was the whole of "voice is not capturing".
+     */
     fun pause() {
         resting = true
         main.removeCallbacks(restart)
+        main.removeCallbacks(unpause)
+        main.postDelayed(unpause, MAX_REST_MS)
         cancelListening()
     }
 
@@ -100,6 +119,7 @@ class VoiceCommands(
      */
     fun resume() {
         resting = false
+        main.removeCallbacks(unpause)
         if (wantListening) restartSoon(900L)
     }
 
@@ -108,6 +128,7 @@ class VoiceCommands(
         wantListening = true
         resting = false
         main.removeCallbacks(restart)
+        main.removeCallbacks(unpause)
         cancelListening()
         restartSoon(120L)
     }
@@ -316,6 +337,9 @@ class VoiceCommands(
 
         /** Longer than any listen should take, short enough to feel alive. */
         private const val WATCHDOG_MS = 10_000L
+
+        /** The longest the ears may stay shut while the app is (not) talking. */
+        private const val MAX_REST_MS = 20_000L
 
         /** "en-IN", "hi-IN" or "bn-IN", from the language chosen in the app. */
         val LANGUAGE: String get() = I18n.speechTag()

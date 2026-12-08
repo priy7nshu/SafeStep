@@ -52,6 +52,16 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
     /** Old words are forgotten once their echo can no longer be picked up. */
     private val forgetRecent = Runnable { recent = emptyList() }
 
+    /**
+     * The safety valve: no single sentence in this app is anywhere near this
+     * long, so if the engine is still "speaking" after it, the report was lost
+     * and the app must count as quiet again.
+     */
+    private val stuckSpeaking = Runnable {
+        synchronized(pending) { pending.clear() }
+        setSpeaking(false)
+    }
+
     fun recentText(): String = recent.joinToString(" ")
 
     init {
@@ -145,10 +155,16 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
     private fun setSpeaking(value: Boolean) {
         if (speaking == value) return
         speaking = value
+        main.removeCallbacks(stuckSpeaking)
+        main.removeCallbacks(forgetRecent)
+        // An engine that never reports a sentence finished — common after a
+        // Bluetooth dropout or a flushed queue — would otherwise leave the app
+        // "speaking" for the rest of the walk. The ears are shut while the app
+        // talks, so that one lost callback used to silence every command.
+        if (value) main.postDelayed(stuckSpeaking, MAX_UTTERANCE_MS)
         // Once the app is quiet, its old words stay a little longer: a phone
         // microphone and Bluetooth glasses can still be ringing with them.
-        main.removeCallbacks(forgetRecent)
-        if (!value) main.postDelayed(forgetRecent, ECHO_MEMORY_MS)
+        else main.postDelayed(forgetRecent, ECHO_MEMORY_MS)
         main.post { onSpeakingChanged?.invoke(value) }
     }
 
@@ -185,5 +201,11 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
     companion object {
         /** How long the app's last words are remembered after it stops. */
         private const val ECHO_MEMORY_MS = 10_000L
+
+        /**
+         * Longer than any sentence the app says. A "speaking" that outlives
+         * this is a lost callback, not speech.
+         */
+        private const val MAX_UTTERANCE_MS = 30_000L
     }
 }

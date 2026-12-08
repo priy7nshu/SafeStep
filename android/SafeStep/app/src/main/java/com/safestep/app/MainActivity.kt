@@ -1784,10 +1784,14 @@ class MainActivity : Activity() {
             return true
         }
 
+        // "Start" on its own wakes the ears up, but "start the camera" and
+        // "start walking" are about something else and must not be eaten by
+        // this branch.
         val wake = has("start", "listening") || has("wake", "up") ||
             has("resume", "listening") || has("listen", "again") ||
             (has("start") && !has("walking") && !has("navigation") &&
-                !has("navigate") && !has("destination") && !has("directions"))
+                !has("navigate") && !has("destination") && !has("directions") &&
+                !has("camera") && !has("torch") && !has("flashlight"))
 
         // Asleep after "stop": only waking it up, or the safety switch above,
         // does anything. A conversation in the room is not a command.
@@ -1859,22 +1863,29 @@ class MainActivity : Activity() {
             }
 
             has("flashlight") || has("torch") -> {
+                // "Flashlight off" is also said as "stop the flashlight" and
+                // "put the flashlight on": the word "on" or "off" is not
+                // always there, but the meaning is never in doubt.
+                val wantsOff = has("off") || has("stop") || has("close") || has("shut")
+                val wantsOn = has("on") || has("start") || has("open")
                 when {
-                    has("off") -> setTorch(false)
-                    has("on") -> setTorch(true)
+                    wantsOff && !wantsOn -> setTorch(false)
+                    wantsOn && !wantsOff -> setTorch(true)
                     else -> speak("Say, flashlight on, or, flashlight off.")
                 }
                 return true
             }
 
             has("camera") -> {
+                val wantsOff = has("off") || has("stop") || has("close") || has("shut")
+                val wantsOn = has("on") || has("start") || has("open")
                 when {
-                    has("off") -> {
+                    wantsOff && !wantsOn -> {
                         applyCameraSwitch(false)
                         speak("The camera is off.")
                     }
 
-                    has("on") -> {
+                    wantsOn && !wantsOff -> {
                         applyCameraSwitch(true)
                         speak("The camera is on.")
                     }

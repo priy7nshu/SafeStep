@@ -102,12 +102,25 @@ same list is read out by "Help".
 
 ### 3. Build an APK by hand (no Android Studio)
 
-From `android/SafeStep/`:
+From the repository root:
 
 ```bash
-./gradlew assembleDebug      # simplest, needs no signing key
-./gradlew assembleRelease    # unsigned unless you supply your own key
+./apk-secrets/build-apk.sh
 ```
+
+The script uses JDK 21 and Gradle 8.9, the versions the shipped APK was built
+with. Full setup notes are in [`apk-secrets/README.md`](apk-secrets/README.md)
+and [`AGENTS.md`](AGENTS.md).
+
+Or, with JDK 21 installed:
+
+```bash
+cd android/SafeStep
+JAVA_HOME=/path/to/jdk-21 ./gradlew assembleDebug
+JAVA_HOME=/path/to/jdk-21 ./gradlew assembleRelease
+```
+
+The committed Gradle 8.9 wrapper downloads itself on first use.
 
 `-Pmini=true` builds a smaller release (arm64 only, code stripped).
 
@@ -118,6 +131,10 @@ From `android/SafeStep/`:
 ```
 safestep-repo/
 ├─ README.md                    ← you are here
+├─ AGENTS.md                    ← build, signing and accessibility rules
+├─ apk-secrets/                 ← tracked toolchain + shared signing key
+├─ dist/
+│  └─ SafeStep-debug.apk        ← ready-to-install app
 ├─ docs/
 │  ├─ HARDWARE.md               ← parts, wiring, mounting, flashing
 │  ├─ SOFTWARE.md               ← every app file, what it does, the numbers
@@ -135,7 +152,7 @@ safestep-repo/
       ├─ build.gradle.kts
       ├─ settings.gradle.kts
       ├─ gradle.properties
-      ├─ gradle/wrapper/gradle-wrapper.properties
+      ├─ gradlew, gradle/wrapper/
       └─ app/
          ├─ build.gradle.kts
          ├─ proguard-rules.pro
@@ -156,21 +173,19 @@ Start with `docs/SOFTWARE.md` if you want to change behaviour, and
 This repository is meant to be shared with **one trusted person**, not published
 publicly. That is why:
 
-- **There is no signing key here.** The original project's `.jks` and its password
-  are not included. Anyone holding that key could sign an update that a phone would
-  install over the real SafeStep app. If you need a signed release build, make
-  your own key — the notes at the top of `android/SafeStep/app/build.gradle.kts`
-  explain exactly how.
+- **The signing key is included, on purpose.** The repository is private, and
+  `apk-secrets/safestep-release.jks` with its `keystore.properties` signs both
+  debug and release builds. One shared signature means an APK built on any
+  desktop installs over the one already on the phone. Do not reuse this key for
+  a public Play Store release; make a fresh key for that.
 - **There are no API keys.** The optional Google AI key is typed into the app by
   the person using it and stored only on that phone.
 - **There is no personal information.** No names, emails, phone numbers, home
   addresses or screenshots of anybody's phone.
 - **One ready-to-install APK is included**: [`dist/SafeStep-debug.apk`](dist/SafeStep-debug.apk).
-  It is a *debug*-signed build, which is what lets someone put the app on a
-  phone with no Android Studio, no Gradle and no signing key: copy it to the
-  phone and tap it (allow "install unknown apps" for the file manager first).
-  Debug builds cannot be updated over Play Store builds later, so a real
-  release still needs your own key — that key is not, and must not be, here.
+  It is signed with the shared key above, so copy it to a phone and tap it
+  (allow "install unknown apps" for the file manager first), and later builds
+  install over it without uninstalling.
   Everything Gradle builds (`android/SafeStep/**/build/`) stays out of the
   repository.
 - **The app has no accounts and no server of its own.** It stores settings on the

@@ -13,8 +13,10 @@ keystore.properties
 
 # Built app files
 # APKs are not ignored: the installable app people can put on a phone
-# without building anything lives in dist/.
+# without building anything lives in dist/. The un-ignore below keeps that
+# true even if a broader rule is added later.
 *.aab
+!dist/*.apk
 
 # OS / editor noise
 .DS_Store
@@ -24,3 +26,8 @@ Thumbs.db
 .env
 .env.*
 secrets.properties
+
+# Private repo: the build secrets folder is tracked on purpose, including any
+# keystore or keystore.properties placed inside it for compiling.
+!apk-secrets/
+!apk-secrets/**

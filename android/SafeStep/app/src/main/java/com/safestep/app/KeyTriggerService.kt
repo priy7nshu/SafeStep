@@ -14,7 +14,7 @@ import android.view.accessibility.AccessibilityEvent
  * screen through an accessibility service, so the user enables this once in
  * Settings -> Accessibility.
  *
- * The switch in the app can turn it off, but it is ON by default.
+ * Always on: after the app sleeps, this is one of the two ways back in.
  */
 class KeyTriggerService : AccessibilityService() {
 
@@ -23,7 +23,6 @@ class KeyTriggerService : AccessibilityService() {
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return false
-        if (!Prefs(this).getBool(Prefs.TRIGGER_VOLUME, true)) return false
 
         val now = SystemClock.elapsedRealtime()
         when (event.keyCode) {

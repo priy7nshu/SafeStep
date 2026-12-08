@@ -20,6 +20,7 @@ import android.util.Size
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.core.ImageProxy
@@ -165,7 +166,7 @@ class CameraSafetyService : LifecycleService() {
             setTorch(true)
             return
         }
-        if (!prefs.getBool(Prefs.TORCH_AUTO, false)) return
+        // The light always looks after itself now: no switch to find.
         startAutoTorch()
         if (autoLit) {
             switchTorch(true)
@@ -227,24 +228,13 @@ class CameraSafetyService : LifecycleService() {
         if (count > 0) watcher.onLuma(sum.toFloat() / count)
     }
 
-    /** Called when the auto-flashlight switch on the camera page changes. */
+    /** Kept for the service's own restarts; the light is always automatic. */
     fun refreshAutoTorch() {
         autoTries = 0
-        if (prefs.getBool(Prefs.TORCH_AUTO, false)) {
-            startAutoTorch()
-            return
-        }
-        autoTorch?.stop()
-        autoTorch = null
-        autoBlocked = false
-        if (autoLit) {
-            autoLit = false
-            switchTorchOff()
-        }
+        startAutoTorch()
     }
 
     private fun startAutoTorch() {
-        if (!prefs.getBool(Prefs.TORCH_AUTO, false)) return
         val watcher = autoTorch ?: AutoTorch { dark -> onDark(dark) }
             .also { autoTorch = it }
         watcher.noteTorch(prefs.getBool(Prefs.TORCH, false) || autoLit)
@@ -260,8 +250,6 @@ class CameraSafetyService : LifecycleService() {
      * switched off by hand stays off until the picture is dark again.
      */
     private fun onDark(dark: Boolean) {
-        if (!prefs.getBool(Prefs.TORCH_AUTO, false)) return
-
         if (!dark) {
             autoBlocked = false
             autoTries = 0
@@ -297,9 +285,7 @@ class CameraSafetyService : LifecycleService() {
         autoTries++
         main.postDelayed({
             val watcher = autoTorch
-            if (watcher != null && watcher.isDark() && !autoLit && !autoBlocked &&
-                prefs.getBool(Prefs.TORCH_AUTO, false)
-            ) {
+            if (watcher != null && watcher.isDark() && !autoLit && !autoBlocked) {
                 onDark(true)
             }
         }, 3_000L)
@@ -710,6 +696,9 @@ class CameraSafetyService : LifecycleService() {
      * phones. With the focal length and the sensor size, the pixels a thing
      * takes up can be turned into metres honestly.
      */
+    // CameraX marks the Camera2 interop experimental; the AndroidX opt-in
+    // annotation is the form lint recognises for Kotlin code.
+    @androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
     private fun readLens() {
         val bound = camera ?: return
         try {

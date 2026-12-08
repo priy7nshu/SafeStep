@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothStatusCodes
 import android.bluetooth.BluetoothGattCallback
 import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
@@ -360,8 +361,10 @@ class SafeStepBle(private val context: Context) {
         val payload = "CMD:$code:$seq:$ttlMs\n".toByteArray(Charsets.US_ASCII)
 
         val ok = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            // From Android 13 the three-argument write returns a
+            // BluetoothStatusCodes value, not a BluetoothGatt GATT_SUCCESS.
             g.writeCharacteristic(c, payload, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) ==
-                BluetoothGatt.GATT_SUCCESS
+                BluetoothStatusCodes.SUCCESS
         } else {
             c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
             c.value = payload

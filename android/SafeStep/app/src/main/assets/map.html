@@ -646,9 +646,18 @@
              + '&accept-language=' + LANG + '&q=' + encodeURIComponent(text);
     var local = base + '&viewbox=' + (c.lng - dLng) + ',' + (c.lat + dLat) + ','
               + (c.lng + dLng) + ',' + (c.lat - dLat) + '&bounded=1';
+    // Last try: ask in English. OpenStreetMap holds many places by their
+    // English name, so a Hindi or Bangla word that found nothing in its own
+    // script can still find the same place this way.
+    var english = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=10'
+                + '&accept-language=en&q=' + encodeURIComponent(text);
     fetch(local).then(function (r) { return r.json(); }).then(function (list) {
       if (list && list.length) { return list; }
       return fetch(base).then(function (r) { return r.json(); });
+    }).then(function (list) {
+      if (list && list.length) { return list; }
+      if (LANG === 'en') { return list; }
+      return fetch(english).then(function (r) { return r.json(); });
     }).then(function (list) {
       if (!list || !list.length) { say(t('none')); return; }
       var f = nearestOf(list, c);

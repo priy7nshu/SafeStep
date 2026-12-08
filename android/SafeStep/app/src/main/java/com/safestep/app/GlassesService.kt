@@ -114,6 +114,9 @@ class GlassesService : Service(), SafeStepBle.Listener {
     private lateinit var ble: SafeStepBle
     private lateinit var footPilot: FootPilot
 
+    /** The compass, awake only while a walk is running. */
+    private var navCompass: Compass? = null
+
     /** The screen attaches to these to show status. */
     var statusListener: ((String) -> Unit)? = null
     var connectedListener: ((Boolean) -> Unit)? = null
@@ -186,6 +189,7 @@ class GlassesService : Service(), SafeStepBle.Listener {
         reconnectRunning = false
         runCatching { unregisterReceiver(batteryReceiver) }
         stopShakeWatch()
+        stopNavCompass()
         footPilot.stop()
         ble.shutdown()
         voice.shutdown()
@@ -280,6 +284,7 @@ class GlassesService : Service(), SafeStepBle.Listener {
     fun disconnectGlasses() {
         wantConnection = false
         reconnectRunning = false
+        stopNavCompass()
         footPilot.stop()
         sessionActive = false
         ble.disconnect()
@@ -288,7 +293,8 @@ class GlassesService : Service(), SafeStepBle.Listener {
 
     /** Every spoken word, including warnings, can be turned off at once. */
     private fun voiceAllowed(): Boolean =
-        prefs.getBool(Prefs.VOICE_MASTER, true) &&
+        !prefs.getBool(Prefs.SLEEPING, false) &&
+            prefs.getBool(Prefs.VOICE_MASTER, true) &&
             !prefs.getBool(Prefs.VOICE_ALL_OFF, false) &&
             !phoneInCall
 
@@ -304,7 +310,10 @@ class GlassesService : Service(), SafeStepBle.Listener {
      * tapped the button and is waiting for an answer.
      */
     fun speakNow(text: String) {
-        if (!voiceAllowed()) return
+        // A button the wearer pressed always answers, even when the top-right
+        // switch has turned the app's own voice off. Only a call stays quiet.
+        if (phoneInCall) return
+        if (!prefs.getBool(Prefs.VOICE_MASTER, true)) return
         voice.say(text, false)
     }
 
@@ -325,6 +334,9 @@ class GlassesService : Service(), SafeStepBle.Listener {
     /** The sentences just said, so the ears can ignore the app's own voice. */
     fun lastSpoken(): String = voice.recentText()
 
+    /** True while a sentence is still coming out of the speaker. */
+    fun isSpeaking(): Boolean = voice.speaking
+
     fun savedDestination(): String = footPilot.destinationName()
 
     fun setDestination(name: String, lat: Double, lng: Double) =
@@ -333,9 +345,50 @@ class GlassesService : Service(), SafeStepBle.Listener {
     fun searchDestination(text: String, startAfter: Boolean = false) =
         footPilot.searchDestination(text, startAfter)
 
-    fun startNavigation() = footPilot.start()
+    fun startNavigation() {
+        footPilot.start()
+        // The compass tells FootPilot which way the phone is really facing, so
+        // the spoken turn matches the pointer turning on the map.
+        if (footPilot.isNavigating()) startNavCompass()
+    }
 
-    fun stopNavigation() = footPilot.stop()
+    private fun startNavCompass() {
+        if (navCompass != null) return
+        val c = Compass(this) { degrees -> footPilot.setHeading(degrees) }
+        navCompass = c
+        c.start()
+    }
+
+    private fun stopNavCompass() {
+        navCompass?.stop()
+        navCompass = null
+    }
+
+    /** True once a walk really started (a destination and a GPS fix exist). */
+    fun isNavigating(): Boolean = footPilot.isNavigating()
+
+    fun stopNavigation() {
+        footPilot.stop()
+        stopNavCompass()
+    }
+
+    /** The app was turned off: stop the walk and go quiet, but keep the shake
+     *  and volume wake paths alive. */
+    fun enterSleep() {
+        stopNavCompass()
+        footPilot.stop()
+        voice.stop()
+        setStatus("SafeStep is asleep. Shake four times or press both volume keys to wake it.")
+    }
+
+    /** Woken by four shakes, the volume pair, or a deliberate app launch. */
+    fun wakeFromSleep() {
+        setStatus(if (ble.isReady()) "Glasses connected" else "Glasses not connected")
+        if (wantConnection && !ble.isReady()) connect()
+    }
+
+    /** "Cancel my destination": stop walking and forget the place. */
+    fun clearDestination() = footPilot.clearDestination()
 
     fun whereAmI() = footPilot.whereAmI()
 
@@ -435,7 +488,10 @@ class GlassesService : Service(), SafeStepBle.Listener {
         }
 
         override fun navSayNow(text: String) {
-            if (!voiceAllowed()) return
+            // A deliberate question (Where am I, Where should I go) answers
+            // even while every automatic comment is silenced.
+            if (phoneInCall) return
+            if (!prefs.getBool(Prefs.VOICE_MASTER, true)) return
             voice.say(text, false)
         }
 
@@ -453,6 +509,11 @@ class GlassesService : Service(), SafeStepBle.Listener {
 
         override fun navClear() {
             main.post { routeListener?.invoke("") }
+        }
+
+        override fun navFinished() {
+            // Arrived: the compass was only needed while the walk was on.
+            main.post { stopNavCompass() }
         }
     }
 
@@ -487,9 +548,16 @@ class GlassesService : Service(), SafeStepBle.Listener {
     }
 
     private fun setStatus(text: String) {
-        currentStatus = text
-        updateNotification(text)
-        main.post { statusListener?.invoke(text) }
+        // While asleep, Bluetooth changes must not replace the one line that
+        // tells the wearer how to wake the app.
+        val shown = if (prefs.getBool(Prefs.SLEEPING, false)) {
+            "SafeStep is asleep. Shake four times or press both volume keys to wake it."
+        } else {
+            text
+        }
+        currentStatus = shown
+        updateNotification(shown)
+        main.post { statusListener?.invoke(shown) }
     }
 
     // ---------------------------------------------------------
@@ -557,8 +625,8 @@ class GlassesService : Service(), SafeStepBle.Listener {
     //  Four-shake launch (optional slider)
     // ---------------------------------------------------------
     private fun startShakeWatch() {
-        // On by default, so four shakes work without setting anything up.
-        if (!prefs.getBool(Prefs.TRIGGER_SHAKE, true)) return
+        // Always on. Waking the app after it sleeps must not depend on a
+        // setting that can be switched off.
         shakeHits = 0
         firstShakeAt = 0L
         shaking = false
@@ -616,7 +684,7 @@ class GlassesService : Service(), SafeStepBle.Listener {
                     shakeHits = 0
                     firstShakeAt = 0L
                     lastShakeAt = now
-                    if (prefs.getBool(Prefs.TRIGGER_SHAKE, true)) onFourShakes()
+                    onFourShakes()
                 }
                 return
             }

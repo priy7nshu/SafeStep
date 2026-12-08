@@ -34,6 +34,9 @@ class Prefs(context: Context) {
         const val VOICE_MASTER = "voice_master"
         const val VOICE_NAV = "voice_nav"
         const val VOICE_DISTANCE = "voice_distance"
+
+        // Say the next turn 40 metres before it, not only when close
+        const val NAV_TURN_AHEAD = "nav_turn_ahead"
         const val VOICE_SAFETY = "voice_safety"
         const val VOICE_BATTERY = "voice_battery"
 
@@ -98,5 +101,9 @@ class Prefs(context: Context) {
 
         // Let Gemini understand commands said in the wearer's own words
         const val GEMINI_CONTROL = "gemini_control"
+
+        // The app was turned off (at midnight or by command) and is waiting
+        // for four shakes or the volume pair before it starts again.
+        const val SLEEPING = "sleeping"
     }
 }

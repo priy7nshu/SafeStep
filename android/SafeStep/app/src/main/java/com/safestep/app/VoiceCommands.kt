@@ -91,10 +91,16 @@ class VoiceCommands(
         cancelListening()
     }
 
-    /** The app finished talking: listen again. */
+    /**
+     * The app finished talking: listen again after a short tail.
+     *
+     * The engine reports the last sentence as done before the speaker (or a
+     * Bluetooth headset) has actually stopped making sound, so opening the
+     * microphone at once would catch the final words.
+     */
     fun resume() {
         resting = false
-        if (wantListening) restartSoon(420L)
+        if (wantListening) restartSoon(900L)
     }
 
     /** "Talk to me now": used by the big microphone button. */
@@ -260,9 +266,10 @@ class VoiceCommands(
                     restartSoon(400L)
                 }
 
-                // 12 and 13: the phone will not take "en-IN". Try once with
-                // no language at all, which lets the phone pick its own.
-                12, 13 -> {
+                // The phone will not take "en-IN". Try once with no language
+                // at all, which lets the phone pick its own.
+                SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+                SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> {
                     useLanguageTag = false
                     endRecognizer()
                     restartSoon(400L)
@@ -277,6 +284,12 @@ class VoiceCommands(
 
         override fun onResults(results: Bundle?) {
             listening = false
+            // The app started talking while this listen was in flight: those
+            // words are its own voice, not a command.
+            if (resting) {
+                endRecognizer()
+                return
+            }
             val heardList = results
                 ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 .orEmpty()

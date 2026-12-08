@@ -182,6 +182,12 @@ class MainActivity : Activity() {
         prefs = Prefs(this)
         // English, Hindi or Bangla, before anything speaks or listens.
         I18n.load(prefs)
+
+        // The ears remember the wearer's own choice. Finding the microphone
+        // button after every single launch is not something a blind user
+        // should have to do; the microphone still closes with the screen, so
+        // a pocket or a bus ride is still never heard.
+        micOpened = prefs.getBool(Prefs.MIC_OPEN, false)
         // Four shakes or the volume pair (or a deliberate tap on the icon)
         // open this screen after the app has gone to sleep.
         if (prefs.getBool(Prefs.SLEEPING, false)) {
@@ -713,7 +719,7 @@ class MainActivity : Activity() {
             service.whereAmI()
             if (!service.isConnected()) service.connect()
             // Both volume keys mean "talk to me": the ears may open now.
-            micOpened = true
+            setMicOpened(true)
             updateDock()
             voiceCommands?.listenNow()
             return
@@ -904,6 +910,26 @@ class MainActivity : Activity() {
             }
         }
         findViewById<Button>(R.id.settingsClearGemini).setOnClickListener { saveKey("") }
+        // The free key is only free if a person can actually find the page it
+        // comes from. One tap opens it; the key is pasted back on this screen.
+        findViewById<Button>(R.id.settingsGetKey).setOnClickListener {
+            val opened = runCatching {
+                startActivity(
+                    Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("https://aistudio.google.com/apikey")
+                    )
+                )
+            }.isSuccess
+            if (opened) {
+                voiceStatus.text = "Opening Google. Sign in, create a key, copy it, come back."
+            } else {
+                speakLoud(
+                    "No browser on this phone. On a computer, open a i studio dot google " +
+                        "dot com slash a p i key, make a key, and paste it here."
+                )
+            }
+        }
 
         // Two questions, spoken or tapped, before the whole app goes off.
         findViewById<Button>(R.id.btnShutdownApp).setOnClickListener { askShutdown() }
@@ -1023,9 +1049,17 @@ class MainActivity : Activity() {
                 PackageManager.PERMISSION_GRANTED
             ) {
                 requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
+            } else if (voiceCommands?.isAvailable() != true) {
+                // A tap that does nothing is the worst answer for a blind
+                // wearer. Say why the ears cannot open, in words.
+                voiceStatus.text = "This phone has no speech recogniser."
+                speakLoud(
+                    "This phone cannot hear words. Turn on the Google app or set a " +
+                        "speech service in Settings, then tap the microphone again."
+                )
             } else {
                 // Tapping the microphone is also the way out of "stop".
-                micOpened = true
+                setMicOpened(true)
                 prefs.setBool(Prefs.LISTEN_PAUSED, false)
                 updateListenButton()
                 updateDock()
@@ -1347,11 +1381,11 @@ class MainActivity : Activity() {
             fallbackVoice?.stop()
             voiceCommands?.stop()
             prefs.setBool(Prefs.LISTEN_PAUSED, true)
-            micOpened = false
+            setMicOpened(false)
             voiceStatus.text = I18n.t("Voice is off.")
         } else {
             prefs.setBool(Prefs.LISTEN_PAUSED, false)
-            micOpened = true
+            setMicOpened(true)
             voiceCommands?.listenNow()
             voiceStatus.text = I18n.t("Listening")
         }
@@ -1400,7 +1434,7 @@ class MainActivity : Activity() {
         if (!prefs.getBool(Prefs.VOICE_COMMANDS, true)) return
         // The wearer shook the phone or pressed both volume keys: that is an
         // explicit "talk to me", so the ears may open now.
-        micOpened = true
+        setMicOpened(true)
         updateDock()
         voiceCommands?.listenNow()
         speak(
@@ -1442,13 +1476,24 @@ class MainActivity : Activity() {
             askVoiceOff()
             return
         }
-        micOpened = true
+        setMicOpened(true)
         prefs.setBool(Prefs.LISTEN_PAUSED, false)
         if (prefs.getBool(Prefs.VOICE_COMMANDS, true)) voiceCommands?.listenNow()
         voiceStatus.text = "Listening"
         updateListenButton()
         updateDock()
         if (announce) speak("Listening.")
+    }
+
+    /**
+     * The wearer's choice about the ears, remembered on the phone.
+     *
+     * An opened microphone stays opened for the next launch; a "stop" or the
+     * VOICE OFF switch closes it for good until it is asked for again.
+     */
+    private fun setMicOpened(open: Boolean) {
+        micOpened = open
+        prefs.setBool(Prefs.MIC_OPEN, open)
     }
 
     private fun isMicOn(): Boolean = micOpened &&
@@ -1574,7 +1619,7 @@ class MainActivity : Activity() {
 
         // The wearer touched the screen, so the ears open for the answer even
         // if the microphone was shut a moment ago.
-        micOpened = true
+        setMicOpened(true)
         prefs.setBool(Prefs.LISTEN_PAUSED, false)
         updateListenButton()
         updateDock()
@@ -1973,8 +2018,6 @@ class MainActivity : Activity() {
         val words = said.split(" ").filter { it.isNotEmpty() }.toSet()
         if (words.isEmpty()) return false
 
-        // Second lock against the app answering itself: a word caught in the
-        // moment the microphone was closing is still the app's own voice.
         fun has(vararg wanted: String) = wanted.all { it in words }
 
         val service = svc()
@@ -3211,7 +3254,7 @@ class MainActivity : Activity() {
 
             REQ_MIC -> {
                 // The wearer tapped the microphone, so the ears may open now.
-                micOpened = true
+                setMicOpened(true)
                 prefs.setBool(Prefs.LISTEN_PAUSED, false)
                 updateListenButton()
                 updateDock()

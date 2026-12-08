@@ -920,6 +920,19 @@
                             android:textColor="#FF20583A"
                             android:textSize="15sp" />
 
+                        <Button
+                            android:id="@+id/settingsGetKey"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:background="@drawable/bg_btn_soft"
+                            android:contentDescription="Open Google's page to get a free key"
+                            android:minHeight="54dp"
+                            android:text="Get the free key"
+                            android:textAllCaps="false"
+                            android:textColor="#FF182A1E"
+                            android:textSize="15sp" />
+
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"

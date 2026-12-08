@@ -76,6 +76,11 @@ class Prefs(context: Context) {
         // Said "stop": the app is quiet and ignores the room until "start"
         const val LISTEN_PAUSED = "listen_paused"
 
+        // The wearer opened the microphone at least once. Remembered so the
+        // ears are already open on the next launch, with no button to find.
+        // Listening still stops with the screen, so a pocket stays unheard.
+        const val MIC_OPEN = "mic_open"
+
         // Camera torch, for a sighted helper and for a dark street
         const val TORCH = "torch"
 

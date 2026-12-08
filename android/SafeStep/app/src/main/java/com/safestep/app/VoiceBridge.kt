@@ -232,10 +232,11 @@ object VoiceBridge {
             }
 
             // "Start working": start walking the current route.
-            // Also "navigate", "take me to", "go to", "walk to", "start walking".
+            // Also "navigate to", "take me to", "go to", "walk to",
+            // "start walking", "begin walking".
             has("start", "working") || has("begin", "working") ||
                 has("start", "the", "work") || has("start", "feature") ||
-                has("navigate") || (has("start") && has("walking")) ||
+                (has("navigate") && has("to")) || (has("start") && has("walking")) ||
                 (has("begin") && has("walking")) ||
                 (has("take") && has("me")) ||
                 (has("go") && has("to")) -> {

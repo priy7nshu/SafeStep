@@ -4,9 +4,12 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -40,6 +43,23 @@ class VoiceCommands(
     /** True while the app is speaking, so the microphone stays shut. */
     @Volatile
     private var resting = false
+
+    /** The wake lock that keeps the CPU alive while we listen with the screen off. */
+    private var wakeLock: PowerManager.WakeLock? = null
+
+    /** True once the wake lock is held; false if the phone will not give it. */
+    private var wakeHeld = false
+
+    /** Screens off while we listen, so the recogniser does not die with the display. */
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_SCREEN_ON) {
+                onState("Screen on")
+                // The recogniser may have died with the display; restart if we want to.
+                if (wantListening && !listening) begin()
+            }
+        }
+    }
 
     /** Some phones refuse a language tag; retry once without one. */
     private var useLanguageTag = true
@@ -86,6 +106,21 @@ class VoiceCommands(
      */
     fun start() {
         wantListening = true
+        // So the recogniser survives the screen going off, hold a partial wake
+        // lock while we listen. It keeps the CPU awake so the recogniser is not
+        // killed when the display turns off.
+        if (!wakeHeld) {
+            try {
+                val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SafeStep::voice ears")
+                wakeLock?.setReferenceCounted(true)
+                wakeLock?.acquire()
+                wakeHeld = true
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not hold wake lock for voice", e)
+            }
+        }
+        registerScreenReceiver()
         restartSoon(120L)
     }
 
@@ -339,6 +374,41 @@ class VoiceCommands(
         override fun onPartialResults(partialResults: Bundle?) {}
 
         override fun onEvent(eventType: Int, params: Bundle?) {}
+    }
+
+    private fun registerScreenReceiver() {
+        try {
+            context.registerReceiver(screenReceiver, IntentFilter(Intent.ACTION_SCREEN_ON))
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not register screen-on receiver", e)
+        }
+    }
+
+    private fun unregisterScreenReceiver() {
+        try {
+            context.unregisterReceiver(screenReceiver)
+        } catch (e: Exception) {
+            // Already unregistered is fine.
+        }
+    }
+
+    /**
+     * Release the wake lock and the screen receiver. Called when the ears are
+     * stopped for good, so the phone is not kept awake for no reason.
+     */
+    fun shutdown() {
+        wantListening = false
+        cancelListening()
+        unregisterScreenReceiver()
+        if (wakeHeld) {
+            try {
+                wakeLock?.release()
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not release wake lock", e)
+            }
+            wakeLock = null
+            wakeHeld = false
+        }
     }
 
     companion object {

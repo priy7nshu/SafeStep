@@ -232,6 +232,10 @@ class GlassesService : Service(), SafeStepBle.Listener {
             // may be claimed now, which is what lets listening survive a
             // locked screen.
             goForeground(claimMic = true)
+            // Start the ears now, so they are running even if the screen is off.
+            // The screen's onResume() also starts them, but this covers the case
+            // where the service starts before the screen gets to onResume().
+            ears.start()
         }
         return START_STICKY
     }
@@ -240,7 +244,7 @@ class GlassesService : Service(), SafeStepBle.Listener {
 
     override fun onDestroy() {
         inst = null
-        earsInstance?.stop()
+        earsInstance?.shutdown()
         reconnectRunning = false
         runCatching { unregisterReceiver(batteryReceiver) }
         stopShakeWatch()

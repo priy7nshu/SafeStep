@@ -121,7 +121,6 @@ class VoiceCommands(
      */
     fun pause() {
         resting = true
-        main.removeCallbacks(restart)
         main.removeCallbacks(unpause)
         main.postDelayed(unpause, MAX_REST_MS)
     }

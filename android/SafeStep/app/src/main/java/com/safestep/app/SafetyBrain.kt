@@ -1081,8 +1081,8 @@ class SafetyBrain(
      * This is the wearer's own "read aloud": not only traffic, people and
      * animals, but the chair, the doorway, the bin, the step — anything close
      * enough to touch, whichever kind of thing it is. Each one is named with
-     * which way it is and how near. At most six are said in one breath, the
-     * same thing in the same place is not repeated sooner than a couple of
+     * which way it is and how near. At most six are said in one breath, the
+     * same thing in the same place is not repeated sooner than a couple of
      * seconds, and a real stop warning always speaks first.
      */
     private fun dictate(seen: List<ObstacleDetector.Seen>, now: Long) {
@@ -1121,13 +1121,17 @@ class SafetyBrain(
                 label in ANIMALS -> animalLike.add(one)
                 label == "fence" -> fenceLike.add(one)
                 label == "wall" -> wallLike.add(one)
+                // Only say these if the user asks for them specifically.
+                // They are still detected and shown on screen, but the voice
+                // stays quiet about furniture and small objects unless asked.
                 else -> other.add(one)
             }
         }
 
-        // People and animals first (they move), then fence, then wall, then
-        // everything else. Closest within each group first.
-        val priority = listOf(peopleLike, animalLike, fenceLike, wallLike, other)
+        // People and animals first (they move), then fence, then wall.
+        // Other objects (chair, table, etc.) are only spoken when the user
+        // asks for them — they are still detected and shown on screen.
+        val priority = listOf(peopleLike, animalLike, fenceLike, wallLike)
             .map { it.sortedBy { distanceOf(it) } }
             .filter { it.isNotEmpty() }
 
@@ -1157,7 +1161,7 @@ class SafetyBrain(
             setStatus("Camera: $name, $direction, $dist")
             index++
 
-            // Delay before next object: short pause so each name is clear.
+            // Longer pause so each name lands clearly.
             main.postDelayed({ speakNext() }, DICTATE_OBJECT_DELAY_MS)
         }
 
@@ -1301,20 +1305,32 @@ class SafetyBrain(
             geometry?.let { learnCameraHeight(it.second) }
         }
 
+        // 3. When the box is very full the size-only fallback is the only thing
+        //    that works. Tighten it: only trust it when the box really fills the
+        //    frame and nothing else can measure it.
+        val fullFrameFallback: Float? = when {
+            tall >= 0.78f && measured == null && onGround == null ->
+                (FILL_METRES / tall).coerceIn(0.35f, 0.8f)
+            else -> null
+        }
+
         val metres = when {
             measured != null && onGround != null -> {
                 // Two readings of one thing. When they agree, both count, with
                 // the lens geometry trusted a little more; when they disagree,
                 // keep the one built on a real height and a real lens.
                 if (measured / onGround in 0.75f..1.35f) {
-                    measured * 0.7f + onGround * 0.3f
+                    measured * 0.65f + onGround * 0.35f
                 } else {
-                    measured
+                    // Ground distance is steady and needs no object height: prefer it
+                    // when the two disagree, unless the geometry reading is clearly closer.
+                    if (measured < onGround * 0.7f) measured else onGround
                 }
             }
 
             measured != null -> measured
             onGround != null -> onGround
+            fullFrameFallback != null -> fullFrameFallback
             else -> focal * realHeight(one.label) * cos(pitch) / boxHeight
         }
 
@@ -1354,15 +1370,21 @@ class SafetyBrain(
         val v = (top - half) / focal
         val denU = 1f - u * t
         val denV = 1f - v * t
-        if (abs(denU) < 0.05f || abs(denV) < 0.05f) return null
+        // Tighter rejection: a near-horizon box makes the denominator tiny,
+        // which blows up the distance. Drop it instead of trusting a bad number.
+        if (abs(denU) < 0.08f || abs(denV) < 0.08f) return null
 
         // Tan of the angle below the horizon, at the bottom and at the top.
         val atBottom = (u + t) / denU
         val atTop = (v + t) / denV
         val spread = atBottom - atTop
-        if (spread <= 0.03f) return null
+        // Need a real spread: less than this and the box is too thin to
+        // measure a known height through.
+        if (spread <= 0.025f) return null
 
         val metres = realHeightM / spread
+        // Reject absurd results: a geometry reading that says 30 m or 20 cm
+        // for a known-height thing is a bad set of pixels, not a true distance.
         if (metres < 0.3f || metres > 30f) return null
 
         val carried = metres * atBottom
@@ -1416,22 +1438,26 @@ class SafetyBrain(
     /**
      * Steadies one distance against the last few readings for the same thing.
      *
-     * A jump of more than half in a third of a second is a bad box, not a
-     * walking pace, so it is pulled in; everything else follows smoothly.
+     * A jump of more than a third in a fifth of a second is a bad box, not a
+     * walking pace, so it is pulled in hard. Everything else follows smoothly
+     * and settles fast, so the metres move the way the wearer walks instead of
+     * flickering from frame to frame.
      */
     private fun smooth(key: String, raw: Float, now: Long): Float = synchronized(trackLock) {
         val track = tracks[key]
-        if (track == null || now - track.at > 2000L) {
+        if (track == null || now - track.at > 1500L) {
             tracks[key] = DistanceTrack(raw, now)
-            if (tracks.size > 60) {
-                val cutoff = now - 6000L
+            if (tracks.size > 40) {
+                val cutoff = now - 4500L
                 tracks.entries.removeAll { it.value.at < cutoff }
             }
             return raw
         }
-        if (now - track.at < 60L) return track.metres
-        val gated = raw.coerceIn(track.metres / 1.5f, track.metres * 1.5f)
-        track.metres = track.metres * 0.6f + gated * 0.4f
+        if (now - track.at < 50L) return track.metres
+        // Tight gate: a real step changes distance by at most a third in 200 ms.
+        val gated = raw.coerceIn(track.metres / 1.35f, track.metres * 1.35f)
+        // Faster settling: trust the new reading more once it has survived the gate.
+        track.metres = track.metres * 0.5f + gated * 0.5f
         track.at = now
         track.metres
     }
@@ -1775,7 +1801,7 @@ class SafetyBrain(
         private const val DICTATE_SCORE_MIN = 0.20f
 
         /** Pause between telling each object's name, so each is clear. */
-        private const val DICTATE_OBJECT_DELAY_MS = 2000L
+        private const val DICTATE_OBJECT_DELAY_MS = 3000L
 
         // ---- the chest pocket ----
         // How high the camera is carried is not a constant: it is learned

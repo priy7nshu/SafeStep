@@ -153,8 +153,16 @@ class MainActivity : Activity() {
     private var lastVolUpAt = 0L
     private var lastVolDownAt = 0L
 
-    /** The ears: spoken commands, while this screen is open. */
-    private var voiceCommands: VoiceCommands? = null
+    /**
+     * The ears live in the always-on service, so the microphone keeps working
+     * with the screen off or the app closed. [earsOffService] is only a
+     * stand-in for the first moments after opening, or for a phone where the
+     * service cannot run because its permissions were refused.
+     */
+    private var earsOffService: VoiceCommands? = null
+
+    private val voiceCommands: VoiceCommands?
+        get() = GlassesService.get()?.ears ?: earsOffService
 
     /**
      * True once the wearer has asked for the microphone in this launch — with
@@ -276,18 +284,20 @@ class MainActivity : Activity() {
         settingsGeminiKey.setText(prefs.getString(Prefs.GEMINI_KEY, ""))
         updateGeminiStatus()
 
-        // The ears. Listening starts when the screen is in front of the
-        // wearer and stops when it is not, so the app never holds the
-        // microphone open in a pocket.
-        voiceCommands = VoiceCommands(
-            context = this,
-            onPhrase = { phrase -> handleVoicePhrase(phrase) },
-            onState = { state ->
-                runOnUiThread {
-                    if (::voiceStatus.isInitialized) voiceStatus.text = state
+        // The service is started a few lines below; until it is up, the screen
+        // keeps ears of its own so a tap on the microphone is never silent.
+        // They are closed again the moment the service's ears are ready.
+        if (GlassesService.get() == null) {
+            earsOffService = VoiceCommands(
+                context = this,
+                onPhrase = { phrase -> handleVoicePhrase(phrase) },
+                onState = { state ->
+                    runOnUiThread {
+                        if (::voiceStatus.isInitialized) voiceStatus.text = state
+                    }
                 }
-            }
-        )
+            )
+        }
 
         loadSwitches()
         wireNavigation()
@@ -308,7 +318,9 @@ class MainActivity : Activity() {
             main.postDelayed({ greetFromShortcut() }, 1200L)
         }
 
-        GlassesService.start(this)
+        // Started from the screen, so the service may claim the microphone
+        // type: that is what keeps listening alive once the phone is locked.
+        GlassesService.start(this, withMic = true)
 
         val saved = prefs.getString(Prefs.DESTINATION, "")
         if (saved.isNotBlank()) destinationText.text = saved
@@ -381,6 +393,12 @@ class MainActivity : Activity() {
             main.postDelayed({ onConnectTapped() }, 400L)
         }
 
+        // While this screen is in front it answers the voice itself; when it
+        // goes away the service answers instead.
+        VoiceBridge.screen = { phrase -> handleVoicePhrase(phrase) }
+        // The app is in front now, so the microphone type may be claimed and
+        // listening survives the phone being locked.
+        GlassesService.start(this, withMic = true)
         ensurePermissions()
         // Speech can carry on in the service while this screen is away, so
         // take the real state from the speaker instead of a stale flag.
@@ -446,15 +464,17 @@ class MainActivity : Activity() {
         stopMapLive()
         callWatcher?.stop()
         if (mapLoaded) mapView.onPause()
-        // The ears close with the screen: no microphone in a pocket.
-        voiceCommands?.stop()
+        // The ears stay with the service, so spoken commands keep working
+        // with the screen off or another app in front. Only sleep, a call,
+        // "stop" and voice-off close the microphone.
+        VoiceBridge.screen = null
+        svc()?.earsStateListener = null
     }
 
     override fun onDestroy() {
         super.onDestroy()
         dismissConfirmDialog()
         main.removeCallbacksAndMessages(null)
-        voiceCommands?.stop()
         dismissSleepLock()
         if (prefs.getBool(Prefs.SLEEPING, false)) CameraSafetyService.stop(this)
         runCatching { fallbackVoice?.shutdown() }
@@ -1773,13 +1793,15 @@ class MainActivity : Activity() {
         val no = words.any { it in NO_WORDS }
 
         if (!yes && !no) {
-            missedAnswers++
-            if (missedAnswers < 2) {
+            // Something was heard that is not an answer: a conversation in
+            // the street, or the app's own echo. That is not a "no", so the
+            // question stays open until its timeout. It used to cancel itself
+            // after two stray words, which is exactly when a wearer was
+            // answering a question in a noisy place.
+            if (missedAnswers == 0) {
+                missedAnswers = 1
                 speakLoud("Say yes to confirm, or no to cancel.")
-                return true
             }
-            speakLoud("Nothing changed.")
-            resolveAnswer(false)
             return true
         }
 
@@ -2045,13 +2067,28 @@ class MainActivity : Activity() {
         val said = I18n.toEnglish(raw)
             .replace(Regex("[^\\p{L}\\p{M}0-9]+"), " ")
             .trim()
-        val words = said.split(" ").filter { it.isNotEmpty() }.toSet()
+        // A recogniser adds and drops a trailing s all the time, so
+        // "safe steps on" and "safe step on" are the same words here.
+        val words = buildSet {
+            for (word in said.split(" ")) {
+                if (word.isEmpty()) continue
+                add(word)
+                if (word.length > 3 && word.endsWith("s")) add(word.dropLast(1))
+            }
+        }
         if (words.isEmpty()) return false
 
         fun has(vararg wanted: String) = wanted.all { it in words }
 
         val service = svc()
         val asksForQuiet = words.any { it in QUIET_WORDS }
+        // Every way a sentence can name the watch. These are let through while
+        // the app is talking: "safe step on" changes the app, it is not an
+        // answer to it, and waiting for a whole read-aloud sentence to finish
+        // was most of why the command seemed not to work.
+        val aboutSafe = has("safe", "step") || has("safestep") || has("safety") ||
+            has("safe", "mode")
+        val letThrough = asksForQuiet || aboutSafe
 
         // Second lock against the app answering itself: a word caught in the
         // moment the microphone was closing is still the app's own voice.
@@ -2060,7 +2097,7 @@ class MainActivity : Activity() {
         // swallow every command for the rest of the walk. "Stop" is let
         // through even then, because that is the word that ends a sentence.
         val speakingNow = service?.isSpeaking() == true || fallbackVoice?.speaking == true
-        if (speakingNow && !asksForQuiet) return false
+        if (speakingNow && !letThrough) return false
 
         // The ears stay open while the app talks, so a phrase that is part of
         // what it just said is ignored — except the quiet words, which must
@@ -2068,7 +2105,7 @@ class MainActivity : Activity() {
         val spoken = service?.lastSpoken()?.lowercase(Locale.US)
             ?.replace(Regex("[^\\p{L}\\p{M}0-9]+"), " ")
             ?.trim()
-        if (!asksForQuiet && !spoken.isNullOrBlank() && spoken.contains(said)) return false
+        if (!letThrough && !spoken.isNullOrBlank() && spoken.contains(said)) return false
 
         // A tap asked a question: yes or no comes before every other command.
         answerPending(words)?.let { return it }
@@ -2104,8 +2141,6 @@ class MainActivity : Activity() {
         // Every way a sentence can name the watch, and every way it can ask
         // for it to stop or start, so "turn on safe step", "start safe step",
         // "enable safety" and "SafeStep on" all land on the same switch.
-        val aboutSafe = has("safe", "step") || has("safestep") || has("safety") ||
-            has("safe", "mode")
         val wantsSafeOff = (aboutSafe &&
             (has("off") || has("stop") || has("disable") || has("pause") ||
                 has("shut") || has("close"))) || has("stop", "everything")
@@ -3354,10 +3389,14 @@ class MainActivity : Activity() {
             )
 
         /** The answer to "should I …?". */
-        private val YES_WORDS =
-            setOf("yes", "yeah", "yep", "ok", "okay", "sure", "confirm", "correct")
-        private val NO_WORDS =
-            setOf("no", "nope", "nah", "dont", "cancel", "wrong", "negative")
+        private val YES_WORDS = setOf(
+            "yes", "yeah", "yep", "ok", "okay", "sure", "confirm", "correct",
+            "haan", "han", "ji", "bilkul", "sahi", "acha", "accha"
+        )
+        private val NO_WORDS = setOf(
+            "no", "nope", "nah", "dont", "cancel", "wrong", "negative",
+            "nahi", "nahin", "mat"
+        )
 
         private const val REQ_MAIN = 201
         private const val REQ_BACKGROUND = 202

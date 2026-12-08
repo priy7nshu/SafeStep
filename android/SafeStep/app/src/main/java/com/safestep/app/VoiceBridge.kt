@@ -1,0 +1,258 @@
+package com.safestep.app
+
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+
+/**
+ * One door for every heard phrase.
+ *
+ * The screen installs [screen] while it is in front, so a command can use
+ * everything the screen knows — dialogs, pages, the map. The moment it is
+ * taken away — the app closed, the phone locked, someone else's screen in
+ * front — the same words are answered here instead, by the always-on service.
+ * That is what keeps "where am I", "what is in front of me" and "safe step on"
+ * working with the display dark, which is how the glasses are used on a walk.
+ *
+ * Everything said from here goes through [GlassesService.speakNow], which
+ * answers even before the glasses are connected, and only an active call keeps
+ * it quiet.
+ */
+object VoiceBridge {
+
+    /** Set by MainActivity while its screen is visible; null when it is not. */
+    @Volatile
+    var screen: ((String) -> Boolean)? = null
+
+    private val main = Handler(Looper.getMainLooper())
+
+    /** A question asked out loud by the service, with no screen to show it. */
+    private var question: String? = null
+    private var questionUntil = 0L
+    private var onYes: (() -> Unit)? = null
+    private var onNo: (() -> Unit)? = null
+
+    /** Called by the service for every phrase the microphone hears. */
+    fun say(service: GlassesService, raw: String): Boolean {
+        screen?.let { handler ->
+            return try {
+                handler(raw)
+            } catch (e: Exception) {
+                false
+            }
+        }
+        return try {
+            answer(service, raw)
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun answer(service: GlassesService, raw: String): Boolean {
+        val prefs = Prefs(service)
+        val said = I18n.toEnglish(raw)
+            .replace(Regex("[^\\p{L}\\p{M}0-9]+"), " ")
+            .trim()
+        if (said.isBlank()) return false
+
+        // The words, not the order. A recogniser adds and drops a trailing s
+        // all the time, so "safe steps on" and "safe step on" are one phrase.
+        val words = buildSet {
+            for (word in said.split(" ")) {
+                if (word.isEmpty()) continue
+                add(word)
+                if (word.length > 3 && word.endsWith("s")) add(word.dropLast(1))
+            }
+        }
+
+        fun has(vararg wanted: String) = wanted.all { it in words }
+
+        if (question != null && SystemClock.elapsedRealtime() > questionUntil) clearQuestion()
+
+        if (question != null) {
+            val yes = words.any { it in YES_WORDS }
+            val no = words.any { it in NO_WORDS }
+            // Anything else heard while a question is open is a conversation
+            // in the street, never a "no". It changes nothing.
+            if (!yes && !no) return true
+            val act = if (yes) onYes else onNo
+            clearQuestion()
+            act?.invoke()
+            return true
+        }
+
+        val aboutSafe = has("safe", "step") || has("safestep") || has("safety") ||
+            has("safe", "mode")
+        if (aboutSafe) {
+            val off = words.any { it in OFF_WORDS }
+            val on = words.any { it in ON_WORDS }
+            if (off && !on) {
+                if (!prefs.getBool(Prefs.SAFESTEP_ON, true)) {
+                    service.speakNow("SafeStep is already off.")
+                } else {
+                    prefs.setBool(Prefs.SAFESTEP_ON, false)
+                    service.setMaster(false)
+                    CameraSafetyService.stop(service)
+                    service.speakNow("SafeStep is off. Nothing will buzz.")
+                }
+                return true
+            }
+            if (on && !off) {
+                if (prefs.getBool(Prefs.SAFESTEP_ON, true)) {
+                    service.speakNow("SafeStep is already on.")
+                } else {
+                    askTwice(service, prefs)
+                }
+                return true
+            }
+        }
+
+        // Silence the app, but keep the ears open for "start".
+        if (words.any { it in QUIET_WORDS }) {
+            prefs.setBool(Prefs.LISTEN_PAUSED, true)
+            service.stopSpeaking()
+            service.speakNow("Quiet. Say start to wake me.")
+            return true
+        }
+
+        val wake = has("start", "listening") || has("wake", "up") ||
+            has("listen", "again") || has("start", "ears") ||
+            (has("start") && !has("walking") && !has("navigation") && !has("navigate"))
+        if (wake) {
+            prefs.setBool(Prefs.LISTEN_PAUSED, false)
+            service.speakNow("Listening.")
+            return true
+        }
+        // After "stop", a conversation in the room is not a command.
+        if (prefs.getBool(Prefs.LISTEN_PAUSED, false)) return false
+
+        when {
+            has("where", "am", "i") || has("where", "are", "we") ||
+                has("my", "location") || has("current", "location") -> {
+                service.whereAmI()
+                return true
+            }
+
+            has("where", "go") || has("which", "way") -> {
+                service.whereShouldIGo()
+                return true
+            }
+
+            has("front") || has("ahead") || has("describe") || has("around", "me") ||
+                (has("what") && has("see")) -> {
+                val cam = CameraSafetyService.get()
+                service.speakNow(
+                    if (cam == null) "The camera is not watching right now."
+                    else cam.describeAhead()
+                )
+                return true
+            }
+
+            has("battery") || has("charge") -> {
+                service.speakNow(service.batteryText())
+                return true
+            }
+
+            has("help") || has("commands") || (has("what") && has("say")) -> {
+                service.speakNow(
+                    "You can say: where am I. What is in front of me. " +
+                        "Where should I go. Safe step on. Safe step off. " +
+                        "Battery. Help. Stop to be quiet, start to wake me."
+                )
+                return true
+            }
+
+            has("open", "app") || has("open", "safestep") || has("show", "app") ||
+                has("open", "screen") -> {
+                val open = Intent(service, MainActivity::class.java).apply {
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                    )
+                    putExtra(MainActivity.EXTRA_FROM_TRIGGER, true)
+                }
+                runCatching { service.startActivity(open) }
+                return true
+            }
+        }
+
+        // Not a command of its own: the screen is not there to ask the AI.
+        return false
+    }
+
+    /**
+     * The two answers, out loud, with no dialog to look at.
+     *
+     * This is the same pair the screen asks: what will happen, then one more
+     * yes so a misheard sentence cannot start the road-watch by itself.
+     */
+    private fun askTwice(service: GlassesService, prefs: Prefs) {
+        ask(
+            service,
+            "Turn SafeStep on? Say yes.",
+            yes = {
+                // A breath between the two, so one "yes" cannot answer both.
+                main.postDelayed({
+                    ask(
+                        service,
+                        "Second check. Say yes to start watching the road.",
+                        yes = {
+                            prefs.setBool(Prefs.SAFESTEP_ON, true)
+                            prefs.setBool(Prefs.CAMERA_ON, true)
+                            service.setMaster(true)
+                            if (!prefs.getBool(Prefs.SLEEPING, false)) {
+                                CameraSafetyService.start(service)
+                            }
+                            service.speakNow(
+                                "SafeStep is on. The glasses will watch the road."
+                            )
+                        },
+                        no = { service.speakNow("SafeStep stays off.") }
+                    )
+                }, 1000L)
+            },
+            no = { service.speakNow("SafeStep stays off.") }
+        )
+    }
+
+    private fun ask(
+        service: GlassesService,
+        text: String,
+        yes: () -> Unit,
+        no: () -> Unit
+    ) {
+        question = text
+        questionUntil = SystemClock.elapsedRealtime() + 20_000L
+        onYes = yes
+        onNo = no
+        service.speakNow(text)
+    }
+
+    private fun clearQuestion() {
+        question = null
+        onYes = null
+        onNo = null
+        questionUntil = 0L
+    }
+
+    /** One of these alone means "be quiet and stop acting on the room". */
+    private val QUIET_WORDS =
+        setOf("stop", "quiet", "silence", "shut", "enough", "pause", "mute", "hush", "shush")
+
+    private val YES_WORDS = setOf(
+        "yes", "yeah", "yep", "ok", "okay", "sure", "confirm", "correct",
+        "haan", "han", "ji", "bilkul", "sahi", "acha", "accha"
+    )
+
+    private val NO_WORDS = setOf(
+        "no", "nope", "nah", "dont", "cancel", "wrong", "negative",
+        "nahi", "nahin", "mat"
+    )
+
+    private val ON_WORDS =
+        setOf("on", "start", "enable", "activate", "resume", "run", "begin")
+
+    private val OFF_WORDS =
+        setOf("off", "stop", "disable", "pause", "shut", "close", "cancel")
+}

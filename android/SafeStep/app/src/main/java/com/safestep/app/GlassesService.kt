@@ -36,6 +36,9 @@ class GlassesService : Service(), SafeStepBle.Listener {
 
     companion object {
         private const val TAG = "SafeStepService"
+
+        /** The service was started from the app itself: it may use the mic. */
+        const val EXTRA_MIC = "safestep_with_mic"
         private const val CHANNEL_ID = "safestep_status"
         private const val NOTIF_ID = 42
 
@@ -90,12 +93,19 @@ class GlassesService : Service(), SafeStepBle.Listener {
             }
         }
 
-        fun start(context: Context) {
+        /**
+         * [withMic] is true only when the app itself is in front. Android 14
+         * refuses a microphone foreground service started from the
+         * background (after a restart, for example), so the type is claimed
+         * only from the screen that is allowed to ask for it.
+         */
+        fun start(context: Context, withMic: Boolean = false) {
             if (!canRun(context)) {
                 Log.i(TAG, "Service not started yet: permissions are missing")
                 return
             }
             val intent = Intent(context, GlassesService::class.java)
+            if (withMic) intent.putExtra(EXTRA_MIC, true)
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     context.startForegroundService(intent)
@@ -109,6 +119,35 @@ class GlassesService : Service(), SafeStepBle.Listener {
     }
 
     private val main = Handler(Looper.getMainLooper())
+
+    /** The last thing the ears said they were doing; the screen shows it. */
+    @Volatile
+    var lastEarsState = "Voice is off"
+
+    /** Set by the screen while it is visible; cleared when it goes away. */
+    var earsStateListener: ((String) -> Unit)? = null
+
+    private var earsInstance: VoiceCommands? = null
+
+    /**
+     * The ears: one microphone for the whole app.
+     *
+     * They belong to this always-on service, not to the screen, so "where am
+     * I", "what is in front of me" and "safe step on" keep working with the
+     * app in the background or the phone locked — which is how a walking
+     * assistant is actually carried. A foreground service of the microphone
+     * type is what Android requires for listening with the display off.
+     */
+    val ears: VoiceCommands
+        get() = earsInstance ?: VoiceCommands(
+            context = this,
+            onPhrase = { phrase -> VoiceBridge.say(this, phrase) },
+            onState = { state ->
+                lastEarsState = state
+                main.post { earsStateListener?.invoke(state) }
+            }
+        ).also { earsInstance = it }
+
     private lateinit var prefs: Prefs
     private lateinit var voice: Voice
     private lateinit var ble: SafeStepBle
@@ -164,7 +203,14 @@ class GlassesService : Service(), SafeStepBle.Listener {
         voice = Voice(this)
         voice.enabled = prefs.getBool(Prefs.VOICE_MASTER, true)
         voice.onSpeakingChanged = { speaking ->
-            main.post { speakingListener?.invoke(speaking) }
+            main.post {
+                // The ears close while the app talks, wherever the screen is.
+                // The service owns them now, so a screen-only pause would let
+                // the app hear and answer its own words in a pocket.
+                val ears = earsInstance
+                if (speaking) ears?.pause() else ears?.resume()
+                speakingListener?.invoke(speaking)
+            }
         }
 
         ble = SafeStepBle(applicationContext)
@@ -180,12 +226,21 @@ class GlassesService : Service(), SafeStepBle.Listener {
         startShakeWatch()
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.getBooleanExtra(EXTRA_MIC, false) == true) {
+            // Asked for by the app while it was in front: the microphone type
+            // may be claimed now, which is what lets listening survive a
+            // locked screen.
+            goForeground(claimMic = true)
+        }
+        return START_STICKY
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
         inst = null
+        earsInstance?.stop()
         reconnectRunning = false
         runCatching { unregisterReceiver(batteryReceiver) }
         stopShakeWatch()
@@ -210,7 +265,7 @@ class GlassesService : Service(), SafeStepBle.Listener {
         nm.createNotificationChannel(channel)
     }
 
-    private fun goForeground() {
+    private fun goForeground(claimMic: Boolean = false) {
         val notification = buildNotification(currentStatus)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -226,6 +281,14 @@ class GlassesService : Service(), SafeStepBle.Listener {
                 PackageManager.PERMISSION_GRANTED
             ) {
                 type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            }
+            // Microphone, only when the app itself asked for it: Android 14
+            // rejects this type on a service started from the background.
+            if (claimMic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
             }
             if (type != 0) {
                 try {

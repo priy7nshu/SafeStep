@@ -93,17 +93,11 @@ object VoiceBridge {
         val isModeTalk = has("mode") && (has("safe") || has("safety"))
         val isSafeProduct = isSafeStepProduct || isModeTalk
 
-        // "turn safe step on" has "turn" as a verb; the direction still comes
-        // from TURN_ON_WORDS / TURN_OFF_WORDS, so this does not need its own path.
+        // Direction words: which way the user wants to move SafeStep.
+        val turnOff = words.any { it in TURN_OFF_WORDS }
+        val turnOn = words.any { it in TURN_ON_WORDS }
 
         if (isSafeProduct) {
-            // Direction words: which way the user wants to move SafeStep.
-            // "stop" here means "turn it off", not "be quiet" — the quiet
-            // path is taken first, above, so this is only reached when the
-            // room is not asking for silence.
-            val turnOff = words.any { it in TURN_OFF_WORDS }
-            val turnOn = words.any { it in TURN_ON_WORDS }
-
             if (turnOff && !turnOn) {
                 // "Safe step off", "turn safe step off", "disable safety",
                 // "switch off safestep", "safestep disable".
@@ -186,17 +180,21 @@ object VoiceBridge {
 
         when {
             // "where am I", "where are we", "my location", "current location",
-            // "tell me where I am".
+            // "tell me where I am", "where I am right now".
             has("where", "am", "i") || has("where", "are", "we") ||
                 has("my", "location") || has("current", "location") ||
-                (has("tell") && has("where")) -> {
+                (has("tell") && has("where")) ||
+                (has("where") && has("right", "now")) -> {
                 service.whereAmI()
                 return true
             }
 
-            // "where should I go", "which way", "where to go", "what direction".
+            // "where should I go", "which way", "where to go", "what direction",
+            // "which way should I go", "where do I go".
             has("where", "go") || has("which", "way") ||
-                (has("where") && has("go")) || (has("what") && has("direction")) -> {
+                (has("where") && has("go")) || (has("what") && has("direction")) ||
+                (has("which") && has("way") && has("go")) ||
+                (has("where") && has("do") && has("go")) -> {
                 service.whereShouldIGo()
                 return true
             }
@@ -239,8 +237,13 @@ object VoiceBridge {
             }
 
             // "Start working": start walking the current route.
+            // Also "navigate", "take me to", "go to", "walk to", "start walking".
             has("start", "working") || has("begin", "working") ||
-                has("start", "the", "work") || has("start", "feature") -> {
+                has("start", "the", "work") || has("start", "feature") ||
+                has("navigate") || (has("start") && has("walking")) ||
+                (has("begin") && has("walking")) ||
+                (has("take") && has("me")) ||
+                (has("go") && has("to")) -> {
                 val hasDestination = service.savedDestination().isNotBlank()
                 if (!service.isNavigating() && !hasDestination) {
                     service.speakNow("No destination yet. Say, take me to, and a place first.")

@@ -206,11 +206,31 @@ object VoiceBridge {
                 return true
             }
 
+            // "Read aloud on/off": toggle the continuous describe-within-2m feature.
+            has("read", "aloud") || has("dictate") ||
+                (has("read") && has("aloud")) -> {
+                val turnOn = words.any { it in ON_WORDS } && !words.any { it in OFF_WORDS }
+                val turnOff = words.any { it in OFF_WORDS } && !words.any { it in ON_WORDS }
+                val toggle = !turnOn && !turnOff
+                val next = when {
+                    turnOn -> true
+                    turnOff -> false
+                    else -> !prefs.getBool(Prefs.DICTATE, false)
+                }
+                prefs.setBool(Prefs.DICTATE, next)
+                service.speakNow(
+                    if (next) "Read aloud on. I will name what is near."
+                    else "Read aloud off. I am silent about what is near."
+                )
+                return true
+            }
+
             has("help") || has("commands") || (has("what") && has("say")) -> {
                 service.speakNow(
                     "You can say: where am I. What is in front of me. " +
                         "Where should I go. Safe step on. Safe step off. " +
-                        "Battery. Help. Stop to be quiet, start to wake me."
+                        "Read aloud on. Read aloud off. Battery. Help. " +
+                        "Stop to be quiet, start to wake me."
                 )
                 return true
             }

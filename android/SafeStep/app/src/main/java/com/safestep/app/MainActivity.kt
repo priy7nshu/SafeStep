@@ -254,6 +254,7 @@ class MainActivity : Activity() {
         dockAhead = findViewById(R.id.dockAhead)
         dockWhere = findViewById(R.id.dockWhere)
         dockGo = findViewById(R.id.dockGo)
+        dockMenu = findViewById(R.id.dockMenu)
 
         // The plain surface view is what leaves a black rectangle behind a
         // scrolling page on many phones; the texture version always paints.

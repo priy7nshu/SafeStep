@@ -92,7 +92,7 @@ class VoiceCommands(
     /**
      * Pause the recogniser without ending the session. Used by the service when
      * the app speaks, or when a "stop/quiet" command closes the room.
-     * The ears come back on their own; there is no "start listening" button to
+     * The ears come back on their own; there is no "start listening" button to
      * press first.
      */
     fun stop() {
@@ -113,12 +113,17 @@ class VoiceCommands(
      * the ears open again on their own after [MAX_REST_MS]. A microphone that
      * never came back was the whole of "voice is not capturing".
      */
+    /**
+     * Pause is now a light touch: the microphone stays open so a command can
+     * still be heard while the app speaks. The handlers filter the app's own
+     * voice. Only the safety timer is kept, in case a "finished talking"
+     * signal is lost.
+     */
     fun pause() {
         resting = true
         main.removeCallbacks(restart)
         main.removeCallbacks(unpause)
         main.postDelayed(unpause, MAX_REST_MS)
-        cancelListening()
     }
 
     /**
@@ -145,7 +150,7 @@ class VoiceCommands(
     }
 
     private fun restartSoon(delay: Long) {
-        if (!wantListening || resting) return
+        if (!wantListening) return
         main.removeCallbacks(restart)
         main.postDelayed(restart, delay)
     }
@@ -155,7 +160,7 @@ class VoiceCommands(
             PackageManager.PERMISSION_GRANTED
 
     private fun begin() {
-        if (!wantListening || resting) return
+        if (!wantListening) return
         if (listening) return
 
         if (!hasPermission()) {
@@ -316,12 +321,6 @@ class VoiceCommands(
 
         override fun onResults(results: Bundle?) {
             listening = false
-            // The app started talking while this listen was in flight: those
-            // words are its own voice, not a command.
-            if (resting) {
-                endRecognizer()
-                return
-            }
             val heardList = results
                 ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 .orEmpty()
@@ -350,7 +349,7 @@ class VoiceCommands(
         private const val WATCHDOG_MS = 10_000L
 
         /** The longest the ears may stay shut while the app is (not) talking. */
-        private const val MAX_REST_MS = 20_000L
+        private const val MAX_REST_MS = 10_000L
 
         /** "en-IN", "hi-IN" or "bn-IN", from the language chosen in the app. */
         val LANGUAGE: String get() = I18n.speechTag()

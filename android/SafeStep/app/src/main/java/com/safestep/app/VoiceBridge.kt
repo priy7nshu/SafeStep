@@ -127,6 +127,24 @@ object VoiceBridge {
         // After "stop", a conversation in the room is not a command.
         if (prefs.getBool(Prefs.LISTEN_PAUSED, false)) return false
 
+        // While the app is talking, only the commands that change the app
+        // itself (quiet / safe step) get through; the rest wait for quiet.
+        // The ears stay open now, so this is what keeps a sentence the app
+        // is saying from being acted on as a command.
+        val asksForQuiet = words.any { it in QUIET_WORDS }
+        val letThrough = asksForQuiet || aboutSafe
+        val speakingNow = service.isSpeaking()
+        if (speakingNow && !letThrough) return false
+
+        val spoken = service.lastSpoken()
+            .lowercase()
+            .replace(Regex("[^\\p{L}\\p{M}0-9]+"), " ")
+            .trim()
+        val saidNorm = said.lowercase()
+            .replace(Regex("[^\\p{L}\\p{M}0-9]+"), " ")
+            .trim()
+        if (!letThrough && spoken.isNotBlank() && spoken.contains(saidNorm)) return false
+
         when {
             has("where", "am", "i") || has("where", "are", "we") ||
                 has("my", "location") || has("current", "location") -> {

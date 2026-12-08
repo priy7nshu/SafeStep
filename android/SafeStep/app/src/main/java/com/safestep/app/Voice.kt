@@ -171,6 +171,13 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
     /** interrupt = true cuts off whatever is being said (used for dangers). */
     fun say(text: String, interrupt: Boolean = false) {
         if (!enabled || !ready || text.isBlank()) return
+        if (interrupt) {
+            // Cut off whatever is being said first, so the urgent message is
+            // not queued behind a long sentence and the microphone can reopen.
+            runCatching { tts?.stop() }
+            synchronized(pending) { pending.clear() }
+            setSpeaking(false)
+        }
         // The English words are kept, so the ears can still tell the app's
         // own voice apart from the wearer's, whatever language it speaks.
         recent = (recent + text).takeLast(3)
@@ -200,12 +207,12 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
 
     companion object {
         /** How long the app's last words are remembered after it stops. */
-        private const val ECHO_MEMORY_MS = 10_000L
+        private const val ECHO_MEMORY_MS = 6_000L
 
         /**
          * Longer than any sentence the app says. A "speaking" that outlives
          * this is a lost callback, not speech.
          */
-        private const val MAX_UTTERANCE_MS = 30_000L
+        private const val MAX_UTTERANCE_MS = 15_000L
     }
 }

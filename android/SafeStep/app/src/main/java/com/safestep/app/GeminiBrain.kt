@@ -68,7 +68,7 @@ object GeminiBrain {
     ) {
         val chosen = model.trim().ifBlank { CloudEye.DEFAULT_MODEL }
         Thread {
-            val answer = runCatching { ask(text, key.trim(), chosen) }.getOrNull()
+            val answer = runCatching { ask(text, CloudEye.cleanKey(key), chosen) }.getOrNull()
             val action = answer?.first?.takeIf { it in KNOWN } ?: ""
             onAction(action, answer?.second ?: "")
         }.start()

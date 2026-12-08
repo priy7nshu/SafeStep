@@ -62,49 +62,156 @@ class CloudEye(private val prefs: Prefs) {
      */
     fun analyse(jpeg: ByteArray, zoom: ByteArray? = null): Scene? {
         lastError = null
-        val key = prefs.getString(Prefs.GEMINI_KEY, "").trim()
+        val key = cleanKey(prefs.getString(Prefs.GEMINI_KEY, ""))
         if (key.isBlank()) {
             lastError = "no key"
             return null
         }
 
-        val model = prefs.getString(Prefs.GEMINI_MODEL, DEFAULT_MODEL).trim()
-            .ifBlank { DEFAULT_MODEL }
+        val body = buildRequest(jpeg, zoom)
+        var lastCode = 0
+        var lastText = ""
 
+        // Google renames and retires model names, and an old name is answered
+        // with a 404 even though the key is perfectly good. So the name is not
+        // trusted: each one is tried in turn, and the one that answers is
+        // remembered for the next picture.
+        for (model in modelsToTry()) {
+            val (code, text) = post(model, key, body)
+            if (code == -1) return null          // post() already set lastError
+            if (code == 200) {
+                remember(model)
+                return parse(text)
+            }
+            lastCode = code
+            lastText = text
+            if (code == 404) continue
+            lastError = "HTTP $code"
+            Log.w(TAG, "Gemini error $code on $model: ${text.take(300)}")
+            return null
+        }
+
+        lastError = "HTTP $lastCode"
+        Log.w(TAG, "No Gemini model answered: ${lastText.take(300)}")
+        return null
+    }
+
+    /**
+     * One small call to the plain-text endpoint: is this key accepted, and
+     * which model name answers it today? Returns a sentence for the Settings
+     * page, so a helper can see what Google said instead of guessing.
+     *
+     * Blocking: run it on a background thread.
+     */
+    fun checkKey(rawKey: String): String {
+        val key = cleanKey(rawKey)
+        if (key.isBlank()) return "No key to check."
+
+        var lastCode = 0
+        var lastText = ""
+        for (model in modelsToTry()) {
+            val (code, text) = post(model, key, textBody("Reply with the single word OK."))
+            if (code == -1) return "Could not reach Google: ${lastError ?: "network"}"
+            if (code == 200) {
+                remember(model)
+                return "Key works. Google answered with $model."
+            }
+            lastCode = code
+            lastText = text
+            if (code == 404) continue
+            break
+        }
+        return "Key saved, but Google said no: ${reasonFor(lastCode, lastText)}"
+    }
+
+    // ---------------------------------------------------------
+    //  Talking to Google
+    // ---------------------------------------------------------
+    /**
+     * One request, and never an exception out of here: the caller only needs
+     * the HTTP code and the answer's text. A code of -1 means the phone could
+     * not reach Google at all.
+     */
+    private fun post(model: String, key: String, body: String): Pair<Int, String> {
         var conn: HttpURLConnection? = null
         return try {
-            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
+            val url = URL(
+                "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
+            )
             conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 8000
-                readTimeout = 12000
+                connectTimeout = 10000
+                // A picture plus a zoom, read by a thinking model on a free key
+                // is slow. Twelve seconds cut good answers off in the middle.
+                readTimeout = 25000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("x-goog-api-key", key)
             }
-
-            val body = buildRequest(jpeg, zoom)
             conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
 
             val code = conn.responseCode
-            if (code != 200) {
-                val text = conn.errorStream?.let { stream ->
+            val text = if (code == 200) {
+                BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+            } else {
+                conn.errorStream?.let { stream ->
                     BufferedReader(InputStreamReader(stream)).use { it.readText() }
                 } ?: ""
-                lastError = "HTTP $code"
-                Log.w(TAG, "Gemini error $code: ${text.take(300)}")
-                return null
             }
-
-            val text = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
-            parse(text)
+            code to text
         } catch (e: Exception) {
             lastError = e.message ?: "network"
             Log.w(TAG, "Gemini call failed", e)
-            null
+            -1 to ""
         } finally {
             runCatching { conn?.disconnect() }
         }
+    }
+
+    private fun textBody(ask: String): String = JSONObject()
+        .put(
+            "contents",
+            JSONArray().put(
+                JSONObject().put("parts", JSONArray().put(JSONObject().put("text", ask)))
+            )
+        )
+        .toString()
+
+    /** The model names to try, the chosen one first and the stable ones after it. */
+    private fun modelsToTry(): List<String> {
+        val list = ArrayList<String>()
+        val chosen = prefs.getString(Prefs.GEMINI_MODEL, "").trim()
+        if (chosen.isNotBlank()) list.add(chosen)
+        for (model in MODEL_FALLBACKS) if (model !in list) list.add(model)
+        return list
+    }
+
+    /** The name that answered, so the next call goes straight to it. */
+    private fun remember(model: String) {
+        if (prefs.getString(Prefs.GEMINI_MODEL, "") != model) {
+            prefs.setString(Prefs.GEMINI_MODEL, model)
+        }
+    }
+
+    /** Why Google refused, in words a helper can act on. */
+    private fun reasonFor(code: Int, body: String): String {
+        val detail = errorMessage(body)
+        val tail = if (detail.isBlank()) "" else " — $detail"
+        return when (code) {
+            400 -> "the key is not a working Gemini key$tail"
+            403 -> "this key is not allowed to use Gemini$tail"
+            404 -> "no Gemini model is available for this key$tail"
+            429 -> "the free allowance for now is used up. Try again later"
+            in 500..599 -> "Google is having trouble. Try again in a minute"
+            else -> "HTTP $code$tail"
+        }
+    }
+
+    /** Google's own sentence about a refusal, when there is one. */
+    private fun errorMessage(body: String): String = try {
+        JSONObject(body).optJSONObject("error")?.optString("message", "")?.take(140).orEmpty()
+    } catch (e: Exception) {
+        ""
     }
 
     // ---------------------------------------------------------
@@ -288,6 +395,31 @@ class CloudEye(private val prefs: Prefs) {
 
         /** Google keeps this name pointing at the current fast model. */
         const val DEFAULT_MODEL = "gemini-flash-latest"
+
+        /**
+         * Tried in order when a name is not served any more. Google retires
+         * model names, and a retired name answers 404 even for a good key,
+         * which used to look exactly like "the free key is not working".
+         */
+        private val MODEL_FALLBACKS = listOf(
+            "gemini-flash-latest",
+            "gemini-2.5-flash",
+            "gemini-flash-lite-latest"
+        )
+
+        /**
+         * The key exactly as Google wants it, from whatever was pasted: a bare
+         * key, a line from a file (GEMINI_API_KEY=…), a whole URL, a quoted
+         * copy, or a key wrapped across two lines.
+         */
+        fun cleanKey(raw: String): String {
+            var s = raw.trim()
+            if (s.contains("key=")) s = s.substringAfter("key=")
+            else if (s.contains('=')) s = s.substringAfterLast('=')
+            s = s.substringBefore('&').substringBefore('?').trim()
+            s = s.trim('"', '\'', '<', '>', '`').trim()
+            return s.filterNot { it.isWhitespace() }
+        }
 
         private val PROMPT = """
             You are the eyes of a blind person walking. The phone is worn in a

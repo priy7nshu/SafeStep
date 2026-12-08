@@ -17,7 +17,7 @@ android {
         targetSdk = 34
         // Bump versionCode for every APK people will install: Android only
         // accepts an update whose versionCode is higher than the installed one.
-        versionCode = 19
+        versionCode = 20
         versionName = "1.8-nav"
 
         // Phones only. The old build carried x86 and x86_64 machine code for

@@ -88,6 +88,10 @@ class MainActivity : Activity() {
     private lateinit var liveAddressText: TextView
     private lateinit var settingsGeminiKey: EditText
     private lateinit var settingsGeminiStatus: TextView
+
+    /** What Google said about the saved key, and which key it was said about. */
+    private var keyVerdict: String = ""
+    private var keyVerdictFor: String = ""
     private lateinit var shortcutStatus: TextView
     private lateinit var voiceStatus: TextView
     private lateinit var listenToggleButton: Button
@@ -729,7 +733,11 @@ class MainActivity : Activity() {
     //  Traffic lights: what the free key is, in plain words
     // ---------------------------------------------------------
     private fun saveKey(raw: String) {
-        val key = raw.trim()
+        // The key is cleaned first: a copy taken from a web page or a text file
+        // often brings quotes, the GEMINI_API_KEY= label, a whole URL or a
+        // newline with it, and Google refuses that even though the key itself
+        // is fine.
+        val key = CloudEye.cleanKey(raw)
         prefs.setString(Prefs.GEMINI_KEY, key)
         val hasKey = key.isNotBlank()
         // A saved key with the brain switched off would do nothing. Saving a
@@ -740,20 +748,36 @@ class MainActivity : Activity() {
         setSwitch(R.id.swGeminiControl, hasKey)
         loadingSwitches = false
 
+        keyVerdict = ""
+        keyVerdictFor = ""
         if (::settingsGeminiKey.isInitialized) settingsGeminiKey.setText(key)
         updateGeminiStatus()
         updateDock()
 
-        cameraStatus.text = if (!hasKey) {
-            "Key removed. Vehicles and obstacles still work."
-        } else {
-            "Key saved. Traffic lights start within a minute."
+        if (!hasKey) {
+            cameraStatus.text = "Key removed. Vehicles and obstacles still work."
+            Toast.makeText(this, "Key removed", Toast.LENGTH_SHORT).show()
+            return
         }
-        Toast.makeText(
-            this,
-            if (!hasKey) "Key removed" else "Key saved",
-            Toast.LENGTH_SHORT
-        ).show()
+
+        // "Saved" on its own told nobody whether the key works: a wrong, spent
+        // or blocked key stayed a mystery until the camera went quiet. So the
+        // key is tried once, now, and Google's own answer is shown.
+        val checking = "Key saved. Asking Google whether it works…"
+        settingsGeminiStatus.text = checking
+        cameraStatus.text = checking
+        Toast.makeText(this, "Key saved. Checking it…", Toast.LENGTH_SHORT).show()
+        Thread {
+            val verdict = CloudEye(prefs).checkKey(key)
+            runOnUiThread {
+                keyVerdict = verdict
+                keyVerdictFor = key
+                updateGeminiStatus()
+                cameraStatus.text = verdict
+                Toast.makeText(this, verdict, Toast.LENGTH_LONG).show()
+                updateDock()
+            }
+        }.start()
     }
 
     /**
@@ -762,11 +786,13 @@ class MainActivity : Activity() {
      */
     private fun updateGeminiStatus() {
         if (!::settingsGeminiStatus.isInitialized) return
-        val hasKey = geminiKey().isNotBlank()
+        val key = geminiKey()
+        val hasKey = key.isNotBlank()
         val on = prefs.getBool(Prefs.GEMINI_CONTROL, false)
         settingsGeminiStatus.text = when {
             !hasKey ->
                 "No brain key yet. The fixed commands still work without one."
+            keyVerdictFor == key && keyVerdict.isNotBlank() -> keyVerdict
             on ->
                 "Brain key saved. AI is on and understands commands in your own words."
             else ->
@@ -1836,7 +1862,8 @@ class MainActivity : Activity() {
         askAiOn()
     }
 
-    private fun geminiKey(): String = prefs.getString(Prefs.GEMINI_KEY, "").trim()
+    private fun geminiKey(): String =
+        CloudEye.cleanKey(prefs.getString(Prefs.GEMINI_KEY, ""))
 
     /**
      * The assistant is only really on when there is a key to talk to.

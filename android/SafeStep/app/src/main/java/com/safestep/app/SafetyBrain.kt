@@ -593,6 +593,20 @@ class SafetyBrain(
                             }
                             setStatus("Camera: the free key is not working — lights are off")
                         }
+                    } else if (error.startsWith("HTTP 429")) {
+                        // The free allowance for this key is spent for now. Wait
+                        // longer than a network hiccup, and say why, instead of
+                        // trying again every eight seconds for ever.
+                        cloudDownUntil = now2 + 60000
+                        if (allow("cloud-quota", now2, 600000)) {
+                            if (prefs.getBool(Prefs.VOICE_LIGHT, true)) {
+                                out.say(
+                                    "The free key has used up its allowance for now. Lights wait.",
+                                    false
+                                )
+                            }
+                            setStatus("Camera: free key allowance used up — lights wait")
+                        }
                     } else {
                         cloudDownUntil = now2 + 8000
                     }

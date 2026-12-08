@@ -161,14 +161,17 @@ object VoiceBridge {
             service.speakNow("Listening.")
             return true
         }
-        // After "stop", a conversation in the room is not a command.
-        if (prefs.getBool(Prefs.LISTEN_PAUSED, false)) return false
+        // After "stop", a conversation in the room is not a command — but
+        // help is always allowed, because the wearer may need it even while
+        // the room is quiet.
+        if (prefs.getBool(Prefs.LISTEN_PAUSED, false) &&
+            !has("help") && !has("commands") && !(has("what") && has("say"))) return false
 
         // While the app is talking, only the commands that change the app
-        // itself (quiet / safe step) get through; the rest wait for quiet.
-        // The ears stay open now, so this is what keeps a sentence the app
-        // is saying from being acted on as a command.
-        val letThrough = isSafeProduct
+        // itself (quiet / safe step / help) get through; the rest wait for
+        // quiet. Help must always get through because the wearer may need it
+        // even while a sentence is still being spoken.
+        val letThrough = isSafeProduct || said.contains("help") || said.contains("command")
         val speakingNow = service.isSpeaking()
         if (speakingNow && !letThrough) return false
 
@@ -272,10 +275,20 @@ object VoiceBridge {
                 return true
             }
 
+            // The help list is not spoken straight away: the app asks first,
+            // because a stray "help" in a busy street should not make it read
+            // the whole list. A yes or no answers it.
             has("help") || has("commands") || (has("what") && has("say")) -> {
-                service.speakNow(
-                    "Where am I. What is ahead. Where to go. Safe step on or off. " +
-                        "Read aloud on or off. Battery. Stop to be quiet, start to listen."
+                ask(
+                    service,
+                    "Do you want the list of commands? Say yes or no.",
+                    yes = {
+                        service.speakNow(
+                            "Where am I. What is ahead. Where to go. Safe step on or off. " +
+                                "Read aloud on or off. Battery. Stop to be quiet, start to listen."
+                        )
+                    },
+                    no = { service.speakNow("No problem.") }
                 )
                 return true
             }

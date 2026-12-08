@@ -230,12 +230,16 @@ class VoiceCommands(
                 RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
             )
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            // More candidates = more chance a misheard word still matches.
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+            // Partial results let the app act on a phrase before the speaker
+            // has fully stopped, which helps when someone speaks fast.
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
-            // Do not sit waiting for a pause that never comes in a busy street.
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 700L)
+            // Be patient: a fast talker may pause briefly between words.
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
+            // Shorter minimum: a quick command does not need a long utterance.
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 400L)
             val tag = I18n.speechTag()
             if (tag != tagUsed) {
                 // English, Hindi or Bangla: listen in the one chosen, and
@@ -371,7 +375,17 @@ class VoiceCommands(
             restartSoon(if (handled) 1200L else 350L)
         }
 
-        override fun onPartialResults(partialResults: Bundle?) {}
+        override fun onPartialResults(partialResults: Bundle?) {
+            // A partial result is a phrase the recogniser is still working on.
+            // Try it as a command: if it matches, great; if not, the final result
+            // will come later and be tried again.
+            val partial = partialResults
+                ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                .orEmpty()
+                .firstOrNull()
+            if (partial.isNullOrBlank()) return
+            heard(partial)
+        }
 
         override fun onEvent(eventType: Int, params: Bundle?) {}
     }

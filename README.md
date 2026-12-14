@@ -1,11 +1,13 @@
 <div align="center">
 
-<img src="docs/screenshots/home.jpg" alt="SafeStep web app home screen: master switch, glasses card, say-a-command button and language choice" width="260" />
+<img src="docs/screenshots/home.jpg" alt="SafeStep home screen: master switch, glasses card, say-a-command button and language choice" width="220" />
 
 # SafeStep
 
 **Protecting two-wheeler riders and pedestrians.**
-Two features, one pair of glasses. **SafeStep** buzzes when a vehicle or a person is on the road ahead. **FootPilot** buzzes when to turn left or right. The screen stays in the pocket.
+
+One small pair of glasses. Two buzz patterns you learn in a minute.
+A road you can read by touch, and a turn you can feel before the corner.
 
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3E8B5C?logo=android&logoColor=white)](#the-phone-app)
 [![Web](https://img.shields.io/badge/Web-Chrome%20%2F%20Edge-2F7D4F?logo=googlechrome&logoColor=white)](#the-web-app)
@@ -14,9 +16,75 @@ Two features, one pair of glasses. **SafeStep** buzzes when a vehicle or a perso
 [![Vercel ready](https://img.shields.io/badge/Deploy-Vercel-000000?logo=vercel&logoColor=white)](#deploy-the-web-app)
 [![No account](https://img.shields.io/badge/Sign--in-none-C8322C)](#privacy-and-safety-of-this-repository)
 
+<sub><b>Android 8.0+</b> · <b>Chrome / Edge</b> · <b>ESP32 glasses</b> · English · हिन्दी · বাংলা · <b>No account, ever</b></sub>
+
 </div>
 
 ---
+
+<p align="center">
+<a href="#footpilot-turn-left-by-touch"><b>FootPilot</b></a> ·
+<a href="#safestep-what-is-on-the-road"><b>SafeStep</b></a> ·
+<a href="#what-is-new-on-the-exhibition-branch"><b>What is new</b></a> ·
+<a href="#the-web-app"><b>Web app</b></a> ·
+<a href="#the-phone-app"><b>Phone app</b></a> ·
+<a href="#the-glasses"><b>Glasses</b></a> ·
+<a href="#a-note-on-real-world-safety"><b>Safety</b></a>
+</p>
+
+<details>
+<summary><b>Contents</b></summary>
+
+1. [How it works](#how-it-works)
+2. [A product for every road user](#a-product-for-every-road-user)
+3. [The two core features](#the-two-core-features)
+4. [What is new on the exhibition branch](#what-is-new-on-the-exhibition-branch)
+5. [FootPilot: turn left, by touch](#footpilot-turn-left-by-touch)
+6. [SafeStep: what is on the road](#safestep-what-is-on-the-road)
+7. [Who it is for](#who-it-is-for)
+8. [An advanced helper for blind and low-vision users](#an-advanced-helper-for-blind-and-low-vision-users)
+9. [Two halves, plus a browser](#two-halves-plus-a-browser)
+10. [The web app](#the-web-app)
+11. [The phone app](#the-phone-app)
+12. [The glasses](#the-glasses)
+13. [Build an APK by hand](#build-an-apk-by-hand-no-android-studio)
+14. [Map of the repository](#map-of-the-repository)
+15. [Privacy and safety of this repository](#privacy-and-safety-of-this-repository)
+16. [A note on real-world safety](#a-note-on-real-world-safety)
+
+</details>
+
+---
+
+## How it works
+
+<table>
+<tr>
+<td align="center" width="30%">
+<b>1. The phone sees</b><br />
+<sub>Camera and on-phone AI find vehicles, people, animals, walls and lights.</sub>
+</td>
+<td align="center" width="5%"><h3>→</h3></td>
+<td align="center" width="30%">
+<b>2. The app decides</b><br />
+<sub>One short Bluetooth line, like <code>CMD:L:7:900</code>, for the thing it found.</sub>
+</td>
+<td align="center" width="5%"><h3>→</h3></td>
+<td align="center" width="30%">
+<b>3. The glasses buzz</b><br />
+<sub>Left motor, right motor or both. One pattern for each meaning.</sub>
+</td>
+</tr>
+</table>
+
+<table>
+<tr>
+<td align="center"><h3>2</h3><sub>core features</sub></td>
+<td align="center"><h3>3</h3><sub>languages</sub></td>
+<td align="center"><h3>0</h3><sub>accounts</sub></td>
+<td align="center"><h3>1</h3><sub>APK to install</sub></td>
+</tr>
+</table>
 
 ## A product for every road user
 
@@ -51,8 +119,9 @@ The same glasses carry both.
 
 ## What is new on the exhibition branch
 
-The `Branch_For_Exhibition` branch has the newer work. It is **not merged into `main` yet**.
-This list is in the README on `main` so the work is visible before the merge.
+> **Where these changes live.** The `Branch_For_Exhibition` branch has the newer
+> work. It is **not merged into `main` yet**. This list is in the README on `main`
+> so the work is visible before the merge.
 
 | New work | What the user gets |
 |---|---|
@@ -86,9 +155,11 @@ keeps the older voice code, so a few of the lines above do not answer yet.
 
 This is the part that makes the phone optional to hold.
 
-1. **Set the destination once.** Search a place, tap the map, or say *"take me to the market"*.
-2. **Put the phone away.** Pocket, bag or mount. The screen is not needed.
-3. **Walk or ride, and feel the turns.** The motors tell you what is coming and when to do it.
+| Step | What you do |
+|---|---|
+| **1. Set the place** | Search a place, tap the map, or say *"take me to the market"*. |
+| **2. Put the phone away** | Pocket, bag or mount. The screen is not needed. |
+| **3. Move, and feel the turns** | The motors tell you what is coming and when to do it. |
 
 FootPilot knows the route, the next corner and the distance to it. It sends that
 information to the **left** motor for a left turn and to the **right** motor for a
@@ -397,6 +468,8 @@ SafeStep/
 Start with `docs/SOFTWARE.md` to change behaviour, `docs/PROTOCOL.md` to change what
 the motors do, and `web/js/` to change the browser version.
 
+The branch `Branch_For_Exhibition` holds the newer app work listed above.
+
 ---
 
 ## Privacy and safety of this repository
@@ -438,4 +511,12 @@ yellow or flashing light.** Misses are acceptable; a false "green light, cross" 
 If you change the warning logic, keep that rule. If you ride a two-wheeler, slow down
 near a crossing and a footpath, and give a pedestrian time to stop.
 
-<div align="center"><sub>Built for a school exhibition. Worn by a person, not a demo.</sub></div>
+---
+
+<div align="center">
+
+<sub><b>SafeStep</b> · built for a school exhibition · worn by a person, not a demo</sub>
+
+<sub><a href="#safestep">Back to top ↑</a></sub>
+
+</div>

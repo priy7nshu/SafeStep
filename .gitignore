@@ -22,10 +22,17 @@ keystore.properties
 .DS_Store
 Thumbs.db
 
-# Local secrets
+# Local secrets: never commit real values
 .env
 .env.*
+!.env.example
 secrets.properties
+.vercel/
+
+# Node tooling and logs
+node_modules/
+npm-debug.log*
+*.log
 
 # Private repo: the build secrets folder is tracked on purpose, including any
 # keystore or keystore.properties placed inside it for compiling.

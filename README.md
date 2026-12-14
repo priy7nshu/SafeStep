@@ -444,6 +444,9 @@ JAVA_HOME=/path/to/jdk-21 ./gradlew assembleRelease
 ```
 SafeStep/
 ├─ README.md                    ← you are here
+├─ report/
+│  ├─ SafeStep-README.pptx      ← the deck: 14 slides, fade and push
+│  └─ SafeStep-README.pdf       ← the same report on 8 A4 pages
 ├─ AGENTS.md                    ← build, signing and accessibility rules
 ├─ apk-secrets/                 ← tracked toolchain + shared signing key
 ├─ api/
@@ -485,6 +488,7 @@ together when you make the zip:
 | `README.md` | the report itself |
 | `docs/screenshots/` | the four app screens |
 | `docs/badges/` | the six badges under the title |
+| `report/` | the deck and the PDF |
 | `docs/` and `firmware/` | the pages and files the README links to |
 
 Open `README.md` in the **VS Code Markdown preview**, in GitHub, or in any Markdown

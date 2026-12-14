@@ -4,8 +4,8 @@
 
 # SafeStep
 
-**A walking assistant for blind and low-vision people.**
-Two vibration motors on a pair of glasses. One camera in a pocket. No looking, no listening required.
+**Protecting two-wheeler riders and pedestrians.**
+One camera in a pocket. Two vibration motors on a pair of glasses. The walker feels what is on the road, without looking or listening.
 
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3E8B5C?logo=android&logoColor=white)](#the-phone-app)
 [![Web](https://img.shields.io/badge/Web-Chrome%20%2F%20Edge-2F7D4F?logo=googlechrome&logoColor=white)](#the-web-app)
@@ -18,7 +18,28 @@ Two vibration motors on a pair of glasses. One camera in a pocket. No looking, n
 
 ---
 
-## Why it feels different
+## The problem on a shared road
+
+A two-wheeler rider and a pedestrian use the same small space. The two sides often
+do not see each other.
+
+- A rider wears a helmet. The helmet blocks the side view and some of the sound.
+- A rider looks at the road, the mirror and the traffic. A person on the footpath is
+  a small shape at the edge of the view.
+- An electric scooter or a cycle can be almost silent. A pedestrian does not hear it.
+- A blind or low-vision pedestrian cannot see a bike at all. A turn, a parked scooter
+  on the footpath or a crossing is a guess.
+- Most of these crashes happen at low speed, near a junction, a gate or a crossing.
+  They happen in the one second when one side does not know the other is there.
+
+**SafeStep works on the pedestrian side of this problem.** It tells the walker, by
+touch, that a vehicle is near — a car, a bus, a motorcycle or a bicycle. The walker
+then stops, waits or keeps to the footpath. A pedestrian who stops at the right
+moment is a pedestrian a rider can pass safely.
+
+---
+
+## What it does about it
 
 The wearer does not look at a screen and does not listen to a voice all day. A small
 pair of glasses buzzes against the temples, and each hazard has its **own rhythm**,
@@ -26,16 +47,29 @@ so the road can be read by feel alone.
 
 | What is ahead | Both motors do | You feel |
 |---|---|---|
-| A car | 5 fast double taps | *car, stop* |
+| A car, a motorcycle or a bicycle | 5 fast double taps | *vehicle, stop* |
 | A wall | 2 long presses | *wall, slow down* |
 | A person | 3 quick taps, then one long | *person, give way* |
 | Stairs | 4 quick taps | *step* |
 | Red or yellow light | 3 long pulses | *do not cross* |
 | Green light (high confidence only) | 1 long pulse | *green, cross* |
 
-Green is announced only after several agreeing frames at about 85% confidence. A red,
-yellow or flashing light is **never** called safe. That is the one failure this project
-refuses to make.
+Two-wheelers count as vehicles in both apps: the camera model puts bicycles and
+motorcycles in the same class as cars and buses, so they give the same warning.
+
+| Protection on the walking side | How it helps on a shared road |
+|---|---|
+| **A warning by touch** | The walker does not need to look up or take out a phone. A rider who is seen late is still a rider the walker has time to avoid. |
+| **Who is ahead** | Person, vehicle, animal and wall each have a different rhythm. A walker knows if the shape is a rider on a scooter or someone on foot. |
+| **A walking route, not a driving route** | FootPilot uses the OSRM **foot** profile and OpenStreetMap footpaths, so the route keeps the walker off fast roads where riders pass close. |
+| **Spoken turns and a left/right buzz** | The walker keeps the line of the footpath and does not step into the road to check the way. |
+| **A rule for red lights** | Red, yellow or flashing is never called safe. The walker is never sent across a junction on a guess. |
+
+Green is announced only after several agreeing frames at about 85% confidence.
+
+> **What this project does not do.** It does not brake a bike, it does not warn a
+> rider, and it does not replace a helmet, a light or a mirror. It works on the
+> pedestrian side only. A rider still has to slow down at a junction and look.
 
 ---
 
@@ -248,10 +282,13 @@ by default all rights are reserved by the project owner.
 ## A note on real-world safety
 
 This is a student project, not a certified mobility aid. It should be used alongside a
-white cane or a guide dog, never instead of one. The one rule the code takes seriously:
-**never say or buzz "safe to cross" on a red, yellow or flashing light.** Misses are
-acceptable; a false "green light, cross" is not.
+white cane or a guide dog, never instead of one. It does not make a road safe for a
+rider or a walker, and no buzz pattern is a substitute for a rider slowing down.
 
-If you change the warning logic, keep that rule.
+The one rule the code takes seriously: **never say or buzz "safe to cross" on a red,
+yellow or flashing light.** Misses are acceptable; a false "green light, cross" is not.
+
+If you change the warning logic, keep that rule. If you ride a two-wheeler, slow down
+near a crossing and a footpath, and give a pedestrian time to stop.
 
 <div align="center"><sub>Built for a school exhibition. Worn by a person, not a demo.</sub></div>

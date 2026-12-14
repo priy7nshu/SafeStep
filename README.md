@@ -9,14 +9,18 @@
 One small pair of glasses. Two buzz patterns you learn in a minute.
 A road you can read by touch, and a turn you can feel before the corner.
 
-[![Android](https://img.shields.io/badge/Android-8.0%2B-3E8B5C?logo=android&logoColor=white)](#the-phone-app)
-[![Web](https://img.shields.io/badge/Web-Chrome%20%2F%20Edge-2F7D4F?logo=googlechrome&logoColor=white)](#the-web-app)
-[![Hardware](https://img.shields.io/badge/Hardware-ESP32-7B57E8?logo=espressif&logoColor=white)](docs/HARDWARE.md)
-[![FootPilot](https://img.shields.io/badge/FootPilot-turn%20by%20touch-E09B2B)](#footpilot-turn-left-by-touch)
-[![Vercel ready](https://img.shields.io/badge/Deploy-Vercel-000000?logo=vercel&logoColor=white)](#deploy-the-web-app)
-[![No account](https://img.shields.io/badge/Sign--in-none-C8322C)](#privacy-and-safety-of-this-repository)
+<p>
+<a href="#the-phone-app"><img src="docs/badges/android.png" alt="Android 8.0 or newer" height="26" /></a>
+<a href="#the-web-app"><img src="docs/badges/web.png" alt="Web: Chrome or Edge" height="26" /></a>
+<a href="docs/HARDWARE.md"><img src="docs/badges/hardware.png" alt="Hardware: ESP32" height="26" /></a>
+<a href="#footpilot-turn-left-by-touch"><img src="docs/badges/footpilot.png" alt="FootPilot: turn by touch" height="26" /></a>
+<a href="#deploy-the-web-app"><img src="docs/badges/vercel.png" alt="Deploy: Vercel" height="26" /></a>
+<a href="#privacy-and-safety-of-this-repository"><img src="docs/badges/signin.png" alt="Sign-in: none" height="26" /></a>
+</p>
 
 <sub><b>Android 8.0+</b> · <b>Chrome / Edge</b> · <b>ESP32 glasses</b> · English · हिन्दी · বাংলা · <b>No account, ever</b></sub>
+
+<sub>Every picture on this page is a file in this repository. The page opens with no internet.</sub>
 
 </div>
 
@@ -460,6 +464,7 @@ SafeStep/
 │  ├─ CONTINUE_HERE.md          ← honest status + what to build next
 │  ├─ PUBLISH_TO_GITHUB.md      ← how to host this privately and add a friend
 │  ├─ screenshots/              ← the four screens in this README
+│  ├─ badges/                   ← the badge images, made locally
 │  └─ guides/                   ← the original setup notes
 ├─ firmware/SafeStep_BLE/       ← the whole ESP32 controller (one file)
 └─ android/SafeStep/            ← the Kotlin app
@@ -469,6 +474,21 @@ Start with `docs/SOFTWARE.md` to change behaviour, `docs/PROTOCOL.md` to change 
 the motors do, and `web/js/` to change the browser version.
 
 The branch `Branch_For_Exhibition` holds the newer app work listed above.
+
+### Send the report as a zip
+
+Every image is a local file, so nothing needs the internet. Keep this folder
+together when you make the zip:
+
+| Keep | Why |
+|---|---|
+| `README.md` | the report itself |
+| `docs/screenshots/` | the four app screens |
+| `docs/badges/` | the six badges under the title |
+| `docs/` and `firmware/` | the pages and files the README links to |
+
+Open `README.md` in the **VS Code Markdown preview**, in GitHub, or in any Markdown
+viewer. Do not open it as a plain text file, or you will see the raw text.
 
 ---
 

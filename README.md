@@ -5,41 +5,118 @@
 # SafeStep
 
 **Protecting two-wheeler riders and pedestrians.**
-One camera in a pocket. Two vibration motors on a pair of glasses. The walker feels what is on the road, without looking or listening.
+Two features, one pair of glasses. **SafeStep** buzzes when a vehicle or a person is on the road ahead. **FootPilot** buzzes when to turn left or right. The screen stays in the pocket.
 
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3E8B5C?logo=android&logoColor=white)](#the-phone-app)
 [![Web](https://img.shields.io/badge/Web-Chrome%20%2F%20Edge-2F7D4F?logo=googlechrome&logoColor=white)](#the-web-app)
 [![Hardware](https://img.shields.io/badge/Hardware-ESP32-7B57E8?logo=espressif&logoColor=white)](docs/HARDWARE.md)
+[![FootPilot](https://img.shields.io/badge/FootPilot-turn%20by%20touch-E09B2B)](#footpilot-turn-left-by-touch)
 [![Vercel ready](https://img.shields.io/badge/Deploy-Vercel-000000?logo=vercel&logoColor=white)](#deploy-the-web-app)
-[![No account](https://img.shields.io/badge/Sign--in-none-E09B2B)](#privacy-and-safety-of-this-repository)
-[![Never says green](https://img.shields.io/badge/Rule-never%20says%20%E2%80%9Ccross%E2%80%9D%20on%20red-C8322C)](#a-note-on-real-world-safety)
+[![No account](https://img.shields.io/badge/Sign--in-none-C8322C)](#privacy-and-safety-of-this-repository)
 
 </div>
 
 ---
 
-## The problem on a shared road
+## A product for every road user
 
-A two-wheeler rider and a pedestrian use the same small space. The two sides often
-do not see each other.
+A rider and a walker share the same small space, and the two sides often do not
+see each other. A helmet blocks the side view and some of the sound. A cycle or an
+electric scooter can be almost silent. A turn at a junction is the one second when
+nobody knows who is where.
 
-- A rider wears a helmet. The helmet blocks the side view and some of the sound.
-- A rider looks at the road, the mirror and the traffic. A person on the footpath is
-  a small shape at the edge of the view.
-- An electric scooter or a cycle can be almost silent. A pedestrian does not hear it.
-- A blind or low-vision pedestrian cannot see a bike at all. A turn, a parked scooter
-  on the footpath or a crossing is a guess.
-- Most of these crashes happen at low speed, near a junction, a gate or a crossing.
-  They happen in the one second when one side does not know the other is there.
+SafeStep is built for that second. It gives the person on the move two things by
+touch alone: **what is on the road**, and **which way the route turns next**. No
+screen to watch, no voice in the ear all the time, no account, no sign-in. It runs
+on an Android phone and in a browser, and it drives a small pair of glasses with
+two vibration motors.
 
-**SafeStep works on the pedestrian side of this problem.** It tells the walker, by
-touch, that a vehicle is near — a car, a bus, a motorcycle or a bicycle. The walker
-then stops, waits or keeps to the footpath. A pedestrian who stops at the right
-moment is a pedestrian a rider can pass safely.
+It is not only a helper for one group. A walker on the way to work, a rider at a
+junction, a student in a new city and a blind person all get the same buzz, and
+each one can use it in daily life.
 
 ---
 
-## What it does about it
+## The two core features
+
+| Feature | What it does | What you feel |
+|---|---|---|
+| **SafeStep** | Reads the camera. Finds vehicles, people, animals and walls. Warns before you meet them. | A rhythm for each hazard: *vehicle, stop*; *person, give way* |
+| **FootPilot** | Finds a route to the place you set, follows it, and watches every corner. | Left motor for a left turn, right motor for a right turn, a different rhythm before the turn and at the turn |
+
+Both work together. SafeStep keeps the way clear; FootPilot keeps the way correct.
+The same glasses carry both.
+
+---
+
+## FootPilot: turn left, by touch
+
+This is the part that makes the phone optional to hold.
+
+1. **Set the destination once.** Search a place, tap the map, or say *"take me to the market"*.
+2. **Put the phone away.** Pocket, bag or mount. The screen is not needed.
+3. **Walk or ride, and feel the turns.** The motors tell you what is coming and when to do it.
+
+FootPilot knows the route, the next corner and the distance to it. It sends that
+information to the **left** motor for a left turn and to the **right** motor for a
+right turn, with a different rhythm for each stage. You do not need to look at the
+phone, and you do not need to count the metres yourself.
+
+### What the left motor says
+
+The right motor does the exact same thing, on the other side.
+
+| When a left turn is ahead | Left motor does | You feel |
+|---|---|---|
+| 40 m to 16 m before the corner | **one short pulse** | *a left turn is coming up* |
+| again at about 10 m | **one short pulse**, said again | *left, get ready* |
+| under 12 m, at the corner | **two long pulses** | *turn left now, this moment* |
+| you walked past it | both motors, route recalculating | *you missed it, a new way is found* |
+
+So the pattern before the turn is **one short pulse** and the pattern at the turn is
+**two long pulses**. One is a warning, two is an order. The same side is used both
+times, so there is no doubt about which way to go.
+
+If a person or a vehicle is on your left or your right while you move, that motor
+gives **three fast pulses** instead: a hazard on that side, not a turn.
+
+### One trip, start to finish
+
+| Moment | What you feel | What is said |
+|---|---|---|
+| Navigation starts | both motors, two long pulses | "Navigation started" |
+| A turn is 40 m away | one short pulse on that side | "Turn left in 30 metres" |
+| The turn is about 10 m away | one short pulse on that side again | "Turn left in 10 metres" |
+| At the corner | two long pulses on that side | "Turn left now" |
+| You stay still, not sure | one short pulse on that side, every 5 s | "Still here. Turn left after 20 metres" |
+| You step off the route | both motors, three short pulses | "You are off the route. Finding a new way" |
+| You reach the place | both motors, long, short, long | "You have arrived" |
+
+### Why this helps a rider
+
+A rider at a junction needs the eyes on the road, both hands on the bar and the
+attention on the traffic. A phone on the bar asks for a look, and a look at a screen
+is a moment without a look at the road.
+
+FootPilot asks for no look. The rider sets the destination before the ride, keeps the
+phone in a pocket, and gets one short pulse for *a turn is coming* and two long
+pulses for *turn now*. The turn is made at the right corner, with the eyes still on
+the road. The spoken words are there too, for anyone who prefers them.
+
+> **Honest limit.** The route today is a **walking** route (the OSRM foot profile).
+> A rider can use the buzz as a prompt, but must follow the road and its rules, not
+> the footpath line on the map.
+
+### Set it once, keep the phone anywhere
+
+- The route is made when you set the place, and it is rebuilt if you leave it.
+- The screen is not needed while you move. A pocket or a bag is fine.
+- Keep the phone safe, charged and with you. That is the only rule.
+- The buzz stops the moment the glasses lose the link, so nothing runs on its own.
+
+---
+
+## SafeStep: what is on the road
 
 The wearer does not look at a screen and does not listen to a voice all day. A small
 pair of glasses buzzes against the temples, and each hazard has its **own rhythm**,
@@ -59,17 +136,52 @@ motorcycles in the same class as cars and buses, so they give the same warning.
 
 | Protection on the walking side | How it helps on a shared road |
 |---|---|
-| **A warning by touch** | The walker does not need to look up or take out a phone. A rider who is seen late is still a rider the walker has time to avoid. |
-| **Who is ahead** | Person, vehicle, animal and wall each have a different rhythm. A walker knows if the shape is a rider on a scooter or someone on foot. |
-| **A walking route, not a driving route** | FootPilot uses the OSRM **foot** profile and OpenStreetMap footpaths, so the route keeps the walker off fast roads where riders pass close. |
+| **A warning by touch** | The user does not need to look up or take out a phone. A rider seen late is still a rider there is time to avoid. |
+| **Who is ahead** | Person, vehicle, animal and wall each have a different rhythm. The user knows if the shape is a rider on a scooter or someone on foot. |
+| **A walking route, not a driving route** | FootPilot uses OpenStreetMap footpaths, so the route keeps the walker off fast roads where riders pass close. |
 | **Spoken turns and a left/right buzz** | The walker keeps the line of the footpath and does not step into the road to check the way. |
-| **A rule for red lights** | Red, yellow or flashing is never called safe. The walker is never sent across a junction on a guess. |
+| **A rule for red lights** | Red, yellow or flashing is never called safe. The user is never sent across a junction on a guess. |
 
 Green is announced only after several agreeing frames at about 85% confidence.
 
 > **What this project does not do.** It does not brake a bike, it does not warn a
-> rider, and it does not replace a helmet, a light or a mirror. It works on the
-> pedestrian side only. A rider still has to slow down at a junction and look.
+> rider from the other side, and it does not replace a helmet, a light or a mirror.
+> A rider still has to slow down at a junction and look.
+
+---
+
+## Who it is for
+
+| User | Daily use |
+|---|---|
+| **A rider on a two-wheeler** | Set the place, put the phone away, feel the turn before the corner and at the corner. |
+| **A pedestrian** | Warnings on the way to work, to school, or home after dark. |
+| **A cyclist** | The same turn buzz on a cycle path, with both hands on the bar. |
+| **A delivery worker** | The last 100 m to a door, a gate or a block, with the phone in a pocket. |
+| **A visitor in a new city** | Places searched by name, in English, Hindi or Bangla. |
+| **A blind or low-vision person** | An advanced helper: the road and the route by touch alone. See below. |
+
+No account, no subscription and no sign-in. The app needs an Android phone; the web
+version needs Chrome or Edge and a secure page.
+
+---
+
+## An advanced helper for blind and low-vision users
+
+**This is an additional feature, not the main attraction.** SafeStep was made to be
+useful to every road user first. For a blind or low-vision person the same hardware
+becomes an advanced helper, because the output is already touch and speech, and no
+part of it needs the eyes.
+
+| What the helper adds | Why it matters |
+|---|---|
+| The road ahead, by rhythm | *Vehicle*, *person*, *wall* and *stairs* each feel different. A white cane finds what is low and near; the buzz finds what is far and moving. |
+| The route, by left and right | One short pulse for the turn that is coming, two long pulses for the turn now. The corner is not counted by hand. |
+| Words on request | *"Where am I"*, *"What is in front of me"*, *"Where should I go"* — spoken, in three languages. |
+| A quiet stop | *"Safe step off"* silences the warnings in one step, with no second question. |
+
+It is designed to be used **with** a white cane or a guide dog, never instead of one.
+Misses are acceptable; a false "green light, cross" is not.
 
 ---
 
@@ -78,7 +190,7 @@ Green is announced only after several agreeing frames at about 85% confidence.
 | Part | Folder | What it does |
 |---|---|---|
 | **Glasses** (hardware + firmware) | [`firmware/`](firmware/) | ESP32 + two motors. Short text commands over Bluetooth. No Wi-Fi, no camera. |
-| **Phone app** | [`android/`](android/) | Kotlin app. Camera + on-phone AI, voice, walking navigation, settings. |
+| **Phone app** | [`android/`](android/) | Kotlin app. Camera + on-phone AI, voice, FootPilot, settings. |
 | **Web app** | [`web/`](web/) | The same four screens in a browser. Camera warnings, spoken places, FootPilot, Web Bluetooth glasses. |
 
 They talk over Bluetooth Low Energy with the standard Nordic UART Service, so any
@@ -111,8 +223,9 @@ same four tabs, same spoken words.
 
 > **Weekend-honest limits.** The browser cannot read traffic-light colours: it says so
 > on screen and never claims a crossing is safe. The model is COCO-SSD, not the phone's
-> EfficientDet, so distances are rough. Web Bluetooth needs Chrome or Edge; on Android
-> Chrome it needs a secure page. That is all written into the UI, not hidden.
+> EfficientDet, so distances are rough. The browser sends the turn buzz when the next
+> corner changes, not on the 40 m / 10 m / now steps that the phone uses. Web Bluetooth
+> needs Chrome or Edge; on Android Chrome it needs a secure page.
 
 ### Run it locally
 
@@ -164,7 +277,7 @@ Without a key the app still works: every fixed phrase ("where am I", "start walk
 
 **No API key, no account and no sign-in are needed.** Vehicles, people, animals, walls
 and FootPilot all run on the phone. Only reading traffic-light colours uses an optional
-free Google key, folded away under *Advanced setup* so the wearer never meets it.
+free Google key, folded away under *Advanced setup* so the user never meets it.
 
 ### Talking to it
 
@@ -281,9 +394,10 @@ by default all rights are reserved by the project owner.
 
 ## A note on real-world safety
 
-This is a student project, not a certified mobility aid. It should be used alongside a
-white cane or a guide dog, never instead of one. It does not make a road safe for a
-rider or a walker, and no buzz pattern is a substitute for a rider slowing down.
+This is a student project, not a certified mobility aid. For a blind or low-vision
+user it should be used alongside a white cane or a guide dog, never instead of one. It
+does not make a road safe for a rider or a walker, and no buzz pattern is a substitute
+for a rider slowing down.
 
 The one rule the code takes seriously: **never say or buzz "safe to cross" on a red,
 yellow or flashing light.** Misses are acceptable; a false "green light, cross" is not.

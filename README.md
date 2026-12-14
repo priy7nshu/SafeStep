@@ -49,6 +49,39 @@ The same glasses carry both.
 
 ---
 
+## What is new on the exhibition branch
+
+The `Branch_For_Exhibition` branch has the newer work. It is **not merged into `main` yet**.
+This list is in the README on `main` so the work is visible before the merge.
+
+| New work | What the user gets |
+|---|---|
+| **The ears stay open** | The microphone opens once and stays open at the next launch. A wake lock keeps it alive with the screen off. The app restarts the recogniser by itself after a result, a silence or an error. |
+| **It never hears itself** | While the app talks, it stops its own listening. The ears open again when the words end. Its own voice cannot become a command. |
+| **One command, many words** | Each phrase matches many forms: *"where am I"*, *"where are we"*, *"my location"*; *"safe step off"*, *"switch off safestep"*, *"disable safety"*. Partial words and five candidates make a misheard word still match. |
+| **A silence that always works** | *"Stop"* or *"quiet"* closes the room at once, even after an earlier stop or while paused. *"Start"*, *"wake up"* or *"listen again"* brings the ears back. There is no button to find. |
+| **Sharper turns** | FootPilot gives one short pulse on the turn side at about **20 m**, a longer pulse at about **10 m**, and two long pulses at the corner. The spoken turn keeps the same three steps. |
+| **A hint when you face the wrong way** | Near a corner, if the phone points away from the route, the app buzzes that side and says *"Turn left to stay on the route."* On a long straight it says *"Go straight for 200 metres."* |
+| **A missed turn is not a loop** | Walk past the corner and the app moves to the next step: *"Missed the turn. Next, turn right."* It no longer asks for the same corner for ever. |
+| **Fewer false words** | Furniture is named only when the user asks. The *"help"* command is gone, so the app never guesses a command. The cloud AI check is off until the user turns it on. |
+| **One menu for every switch** | A dock button opens SafeStep on/off, camera, voice warnings, read aloud, navigation voice and navigation buzz in one tap. |
+| **No crash on launch** | The dock menu is found at start, and the missing import is fixed. `dist/SafeStep-debug.apk` is rebuilt with these changes. |
+
+These new phrases are on the branch:
+
+| Say | It does |
+|---|---|
+| "Stop" / "quiet" | silence the app, but keep the ears open for "start" |
+| "Start" / "wake up" / "listen again" | open the ears again after a silence |
+| "Read aloud on" / "read aloud off" | switch the spoken names of what the camera sees |
+| "Navigate to the market" | find the place and set it as the destination |
+| "Turn safe step off" / "enable safety mode" | the same on/off switch, in the user's own words |
+
+Merge the branch into `main` to use these changes in the app. Till then, `main`
+keeps the older voice code, so a few of the lines above do not answer yet.
+
+---
+
 ## FootPilot: turn left, by touch
 
 This is the part that makes the phone optional to hold.

@@ -1,0 +1,15 @@
+# Upload only what the website and its API function need.
+# Keep the Android source, the signing keys and the APK out of the upload.
+.git
+.vercel
+android
+apk-secrets
+dist
+firmware
+report
+docs
+AGENTS.md
+README.md
+*.md
+.env*
+.env.local

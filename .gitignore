@@ -38,3 +38,5 @@ npm-debug.log*
 # keystore or keystore.properties placed inside it for compiling.
 !apk-secrets/
 !apk-secrets/**
+.vercel
+.env*
